@@ -772,6 +772,12 @@ in patches. The main ones:
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 
+### 20261129 (29 November 2026)
+
+- Updater: new builds show up in Settings → System → Updater, from the
+  GitHub releases of this repository. Install this build by hand; later
+  builds can come through the Updater.
+
 ### 20261128 (28 November 2026)
 
 - Kernel: no more complete freezes from an ashmem deadlock, seen while
