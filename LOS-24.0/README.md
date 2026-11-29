@@ -312,6 +312,14 @@ on.
   would have finished starting. The timeout is now extended again by the
   time the process waited since the last extension, up to twice the
   timeout in total; a process that is stuck gets no extension.
+- **Assisted GPS** (`frameworks_base` 0033): the GNSS gets its reference
+  location only from the cell info list, which this RIL never fills: it
+  predates `RIL_REQUEST_GET_CELL_INFO_LIST`. Without a reference location
+  the SiRF library doesn't start a SUPL session, so the GPS never got
+  assistance data. When the list has no serving cell, the GSM or UMTS cell
+  of the registration state is used, as Android 9 and older did through
+  `getCellLocation()`. A cold start now gets a fix in about 20 s instead
+  of about 150 s.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);
@@ -756,6 +764,10 @@ in patches. The main ones:
   system_suspend may read the wakeup reason after a resume. The lookups
   for an AIDL graphics allocator (mediacodec, camera HAL) and WebView's
   lookup of the content capture service aren't logged; both fall back.
+- **GPS network access**: the GNSS HAL may create UDP sockets
+  (`net_domain`), so it can look up its SUPL server. libnetd_client only
+  passes a lookup to netd after a test UDP socket succeeds; before, the
+  lookup fell back to bionic's local resolver, which was denied as well.
 - **GPS shim**: no positions, cell IDs or movement details in logcat. The
   jitter filter, which repeats the last position while the phone doesn't
   move, compares the horizontal distance in metres with its thresholds; it
@@ -778,6 +790,13 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261130 (30 November 2026)
+
+- GPS: assisted GPS works. The GNSS HAL may resolve host names, and it
+  gets the registered cell as reference location, so the SiRF library
+  asks `supl.google.com` for assistance data. A cold start gets a fix in
+  about 20 s instead of about 150 s.
 
 ### 20261129 (29 November 2026)
 
@@ -814,8 +833,8 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 Work in progress. The ROM builds and boots to the home screen on 24.0
 (SELinux enforcing). Tested working: display, Wi-Fi, camera preview, video
 recording with sound, hardware video playback (720p60 in NewPipe at about
-50-58 fps, limited by the CPU), GPS (first fix in about 150 s cold, 30 s
-warm, without assisted GPS), phone calls with call volume, SMS, mobile data
+50-58 fps, limited by the CPU), GPS (first fix in about 20 s cold with
+assisted GPS over SUPL, about 150 s without a network), phone calls with call volume, SMS, mobile data
 (GSM/EDGE), Bluetooth audio (A2DP), `adb install`, `adb reboot recovery`,
 Magisk root.
 

@@ -1,0 +1,94 @@
+From 28c538b9abbe1a9cb4a426d541208105b35c7069 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 30 Nov 2026 00:15:06 +0100
+Subject: [PATCH] GnssLocationProvider: Use the registered cell when the cell
+ info list is empty
+
+Radios from before RIL_REQUEST_GET_CELL_INFO_LIST (Android 4.2) never
+fill the cell info list, so requestRefLocation() found no serving cell
+and the GNSS got no reference location. A SiRF GPS library of that time
+doesn't start a SUPL session without one, so assisted GPS never ran.
+
+The registration state of such radios still names the serving cell, and
+Android 9 and older gave the GNSS that cell through getCellLocation().
+Fall back to the GSM or UMTS cell of the circuit-switched registration
+when the cell info list has no serving cell.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Ibcda8e2ed30262743f083e9d7b909a4b4da96e7e
+---
+ .../location/gnss/GnssLocationProvider.java   | 36 ++++++++++++++++++-
+ 1 file changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+index 1a211c999021..13993d88370c 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
++++ b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+@@ -87,6 +87,7 @@ import android.os.WorkSource;
+ import android.os.WorkSource.WorkChain;
+ import android.provider.Settings;
+ import android.provider.Telephony.Sms.Intents;
++import android.telephony.AccessNetworkConstants;
+ import android.telephony.CarrierConfigManager;
+ import android.telephony.CellIdentity;
+ import android.telephony.CellIdentityGsm;
+@@ -98,6 +99,8 @@ import android.telephony.CellInfoGsm;
+ import android.telephony.CellInfoLte;
+ import android.telephony.CellInfoNr;
+ import android.telephony.CellInfoWcdma;
++import android.telephony.NetworkRegistrationInfo;
++import android.telephony.ServiceState;
+ import android.telephony.SmsMessage;
+ import android.telephony.SubscriptionManager;
+ import android.telephony.TelephonyManager;
+@@ -1639,7 +1642,7 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+                 } else if (cellIdentityMap.containsKey(CellInfo.TYPE_NR)) {
+                     setRefLocation(AGPS_REF_LOCATION_TYPE_NR_CELLID,
+                             cellIdentityMap.get(CellInfo.TYPE_NR));
+-                } else {
++                } else if (!setRefLocationFromServiceState(phone)) {
+                     Log.e(TAG, "No available serving cell information.");
+                 }
+             } else {
+@@ -1650,6 +1653,37 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         }
+     }
+ 
++    /**
++     * Legacy radios (before RIL_REQUEST_GET_CELL_INFO_LIST) leave the cell info
++     * list empty, but their registration state still names the serving cell.
++     * Android 9 and older gave the GNSS that cell through getCellLocation().
++     */
++    private boolean setRefLocationFromServiceState(TelephonyManager phone) {
++        ServiceState ss = phone.getServiceState();
++        if (ss == null) {
++            return false;
++        }
++        NetworkRegistrationInfo nri = ss.getNetworkRegistrationInfo(
++                NetworkRegistrationInfo.DOMAIN_CS,
++                AccessNetworkConstants.TRANSPORT_TYPE_WWAN);
++        if (nri == null || !nri.isRegistered()) {
++            return false;
++        }
++        CellIdentity c = nri.getCellIdentity();
++        if (c == null || getCidFromCellIdentity(c) == -1) {
++            return false;
++        }
++        if (c instanceof CellIdentityGsm) {
++            setRefLocation(AGPS_REF_LOCATION_TYPE_GSM_CELLID, c);
++        } else if (c instanceof CellIdentityWcdma) {
++            setRefLocation(AGPS_REF_LOCATION_TYPE_UMTS_CELLID, c);
++        } else {
++            return false;
++        }
++        if (DEBUG) Log.d(TAG, "Reference location from the registered cell");
++        return true;
++    }
++
+     private void postWithWakeLockHeld(Runnable runnable) {
+         // hold a wake lock until this message is delivered
+         // note that this assumes the message will not be removed from the queue before
+-- 
+2.51.0
+
