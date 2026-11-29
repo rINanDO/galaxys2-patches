@@ -43,6 +43,36 @@ Your build will be put (after many hours) in:
 
 `~/android/system/out/target/product/i9100`
 
+## Publishing a build as an OTA update
+
+The Updater app in Settings → System → Updater reads its list of builds
+from `ota/i9100.json` in this repository (the `lineage.updater.uri`
+property in `device/samsung/i9100`). It offers a build when its `type`
+matches the installed one (`UNOFFICIAL`) and its `datetime` is newer than
+the installed build's `ro.build.date.utc`. It downloads the zip and
+reboots into recovery, which installs it.
+
+To publish a build, add its changelog entry to this README first, then:
+
+```bash
+patches/galaxys2-patches/LOS-24.0/ota/publish-ota.py \
+    out/target/product/i9100/lineage-24.0-<date>-UNOFFICIAL-i9100.zip
+```
+
+The script creates the GitHub release `lineage-24.0-<date>` with the
+changelog entry as its notes, uploads the zip, adds the build to
+`ota/i9100.json`, and commits and pushes that file. A second build of
+the same day replaces the zip in its release. `--dry-run` shows what it
+would do. It takes the GitHub token from git's credential store.
+
+Notes:
+
+- Builds without the `lineage.updater.uri` property ask LineageOS's own
+  server, which doesn't know the i9100. The first build with it has to
+  be installed by hand.
+- A ROM update can turn Magisk off (see "Root with Magisk"); flash the
+  installer zip again after the update.
+
 ## Cleaning up
 
 To return the tree to plain LineageOS 24.0, without any local manifest or
