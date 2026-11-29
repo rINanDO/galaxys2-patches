@@ -59,10 +59,17 @@ patches/galaxys2-patches/LOS-24.0/ota/publish-ota.py \
     out/target/product/i9100/lineage-24.0-<date>-UNOFFICIAL-i9100.zip
 ```
 
-The script creates the GitHub release `lineage-24.0-<date>` with the
-changelog entry as its notes, uploads the zip, adds the build to
-`ota/i9100.json`, and commits and pushes that file. A second build of
-the same day replaces the zip in its release. `--dry-run` shows what it
+The script creates the GitHub release `lineage-24.0-<date>` and uploads
+the zip. The release notes list the changelog entries of all builds
+since the previous release, grouped by topic (the text before the first
+colon of each entry, like `Kernel`), followed by an install note and the
+zip's sha256. A file `ota/notes/<date>.md` replaces the list for that
+release; the first release (20261126) uses one to summarize the whole
+port. The script then adds the build to `ota/i9100.json` and
+commits and pushes that file. A second build of the same day replaces
+the zip in its release. It refuses a zip whose build date doesn't match
+its name: the older zip names in `out/` are hard links to the newest
+build. `--dry-run` shows what it
 would do. It takes the GitHub token from git's credential store.
 
 Notes:

@@ -5,7 +5,11 @@
 # Usage: ./publish-ota.py [--dry-run] <lineage-24.0-YYYYMMDD-UNOFFICIAL-i9100.zip>
 #
 # 1. Creates the GitHub release lineage-24.0-YYYYMMDD in galaxys2-patches,
-#    with the build's changelog entry from ../README.md as release notes.
+#    Its notes are the changelog entries in ../README.md of all builds since
+#    the previous release (the newest older build in i9100.json), grouped
+#    by topic, followed by an install note and the zip's sha256. A file
+#    notes/YYYYMMDD.md next to this script replaces the generated changes,
+#    as for the first release, which summarizes the whole port.
 # 2. Uploads the zip to it. When the release already has a zip with the same
 #    name but other contents (a second build of the same day), the old zip is
 #    replaced.
@@ -18,6 +22,7 @@
 #
 # --dry-run prints what would happen and changes nothing.
 
+import datetime
 import hashlib
 import json
 import os
@@ -86,14 +91,71 @@ def sha256sum(path):
     return h.hexdigest()
 
 
-def changelog_entry(date):
-    """The README's changelog section for this build, without its heading."""
+def changelog_builds():
+    """{date: [bullet, ...]} from the README's changelog, one line per bullet."""
     with open(README) as f:
         text = f.read()
-    m = re.search(rf"^### {date}\b.*?\n(.*?)(?=^##|\Z)", text, re.M | re.S)
+    m = re.search(r"^## Changelog\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
+        die("no '## Changelog' section in the README")
+    builds = {}
+    for sec in re.finditer(r"^### (\d{8})\b.*?\n(.*?)(?=^### |\Z)",
+                           m.group(1), re.M | re.S):
+        bullets = re.split(r"^- ", sec.group(2).strip(), flags=re.M)
+        builds[sec.group(1)] = [" ".join(b.split()) for b in bullets if b.strip()]
+    return builds
+
+
+def previous_release(date):
+    """Date of the newest build in the OTA list that is older than `date`."""
+    with open(JSON_FILE) as f:
+        dates = [re.search(r"-(\d{8})-", b["files"][0]["filename"]).group(1)
+                 for b in json.load(f)]
+    older = [d for d in dates if d < date]
+    return max(older) if older else None
+
+
+def changes_since(prev, date):
+    """The changelog bullets of the builds after release `prev` up to `date`,
+    grouped by their topic (the text before the first colon)."""
+    builds = changelog_builds()
+    if date not in builds:
         die(f"no '### {date}' entry in the README's changelog; add it first")
-    return m.group(1).strip()
+    topics = {}
+    for d in sorted(builds):
+        if (prev is None or d > prev) and d <= date:
+            for bullet in builds[d]:
+                topic, sep, text = bullet.partition(": ")
+                if not sep:
+                    topic, text = "Other", bullet
+                # "Kernel (second build ...)" and "`frameworks_av` 0022" ->
+                # topic "Kernel" / "`frameworks_av`", details stay in the text
+                topic = re.sub(r"\s*\(.*?\)", "", topic)
+                head, _, rest = topic.partition(" ")
+                if rest:
+                    text = f"{rest}: {text}"
+                text = text[:1].upper() + text[1:]
+                topics.setdefault(head, []).append(text)
+    lines = []
+    for topic, texts in topics.items():
+        lines.append(f"### {topic}\n")
+        lines += [f"- {t}" for t in texts]
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def release_notes(prev, changes, name, sha):
+    if prev:
+        changes = f"Changes since the {prev} release:\n\n{changes}"
+    return f"""{changes}
+
+---
+
+**Install:** flash `{name}` in TWRP, or update in Settings → System → \
+Updater on a build that already gets OTA updates. Magisk is turned off by \
+a ROM update when the ramdisk changed; flash the Magisk installer zip again.
+
+**sha256:** `{sha}`"""
 
 
 def main():
@@ -113,10 +175,23 @@ def main():
     meta = zip_metadata(zpath)
     if DEVICE not in meta.get("pre-device", "").split(","):
         die(f"{name} is not a {DEVICE} build")
+    # The build keeps older zip names in out/ as hard links to the newest
+    # zip, so the name alone doesn't prove which build a file holds.
+    built = datetime.datetime.fromtimestamp(int(meta["post-timestamp"]),
+                                            datetime.timezone.utc)
+    if built.strftime("%Y%m%d") != date:
+        die(f"{name} holds the build of {built:%Y%m%d}, not {date} "
+            "(an old zip name linked to a newer build?)")
     size = os.path.getsize(zpath)
     print(f"Hashing {name} ({size / 1e6:.0f} MB)...")
     sha = sha256sum(zpath)
-    notes = changelog_entry(date)
+    prev = previous_release(date)
+    custom = os.path.join(HERE, "notes", f"{date}.md")
+    if os.path.exists(custom):
+        with open(custom) as f:
+            notes = release_notes(None, f.read().strip(), name, sha)
+    else:
+        notes = release_notes(prev, changes_since(prev, date), name, sha)
     url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
 
     entry = {
@@ -191,8 +266,10 @@ def main():
     if subprocess.run(git + ["diff", "--cached", "--quiet"]).returncode == 0:
         print(f"{os.path.basename(JSON_FILE)} already lists this build")
         return
-    subprocess.run(git + ["commit", "-q", "-m",
-                          f"LOS-24.0: ota: Add {name}"], check=True)
+    msg = f"LOS-24.0: ota: Add {name}"
+    if os.environ.get("OTA_COMMIT_TRAILERS"):  # extra lines for the commit
+        msg += "\n\n" + os.environ["OTA_COMMIT_TRAILERS"]
+    subprocess.run(git + ["commit", "-q", "-m", msg], check=True)
     subprocess.run(git + ["push", "-q", "origin", "HEAD:main"], check=True)
     print(f"Pushed {os.path.basename(JSON_FILE)}; the Updater now offers {name}")
 
