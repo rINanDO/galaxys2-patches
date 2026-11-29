@@ -677,8 +677,9 @@ in patches. The main ones:
   userspace lmkd tunables are gone, the low memory killer levels are
   lower, the launcher and WebView are no longer pinned in RAM (69 MB), the
   Go launcher is used, and unused apps are removed (AudioFX,
-  DeviceAsWebcam, ImsServiceEntitlement, Seedvault, the Updater,
-  SecureElement, printing, live wallpapers and others).
+  DeviceAsWebcam, ImsServiceEntitlement, Seedvault, SecureElement,
+  printing, live wallpapers and others). The Updater stays for OTA
+  updates; it keeps about 5 MB of RAM.
 - **Audio**: `audio_effects.xml` is installed where 23.2 looks for it, the
   Codec2 software codecs are used again, and the primary output runs at
   44.1 kHz, which saves resampling most music and video.
