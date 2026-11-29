@@ -1,6 +1,6 @@
 [
   {
-    "datetime": 1795962834,
+    "datetime": 1795969693,
     "type": "UNOFFICIAL",
     "version": "24.0",
     "files": [
@@ -9,8 +9,8 @@
         "os_patch_level": "2026-11-01",
         "os_sdk_level": 37,
         "ota_property_files": "metadata:69:374,metadata.pb:511:310",
-        "sha256": "7e2c5b2a633cbf1b7a736003985f00123c24357c9ae39fc722736040a305fdeb",
-        "size": 772118560,
+        "sha256": "1ff7d15c2aa03b5a1b3de054901e206cdbe2ccc8b05b911a7cb5c1c83cf16f8a",
+        "size": 772110227,
         "url": "https://github.com/rINanDO/galaxys2-patches/releases/download/lineage-24.0-20261129/lineage-24.0-20261129-UNOFFICIAL-i9100.zip"
       }
     ]
