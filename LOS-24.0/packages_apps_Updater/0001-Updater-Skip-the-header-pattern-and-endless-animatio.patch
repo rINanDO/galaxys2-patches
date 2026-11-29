@@ -1,0 +1,79 @@
+From 3ec043250bdba0af5bbffa24deb0302a9c94fbb1 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Sun, 29 Nov 2026 17:40:33 +0100
+Subject: [PATCH] Updater: Skip the header pattern and endless animation on
+ low-RAM devices
+
+The updater card draws its circle pattern with a runtime shader that
+tests dozens of circles per pixel, and the status illustration loops
+forever, so every animation frame runs the shader over the card again.
+On the Mali-400 of the Galaxy S2 that took 0.5-2 s per frame and the
+page barely responded.
+
+On low-RAM devices, keep the card's plain brand color and play the
+illustration once.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Ifc87559fa40c81319c692035b3e0121c81c351a5
+---
+ .../org/lineageos/updater/deviceinfo/UpdaterCard.kt    | 10 +++++++++-
+ .../org/lineageos/updater/updatescheck/UpdatesCheck.kt |  7 ++++++-
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/updater/deviceinfo/UpdaterCard.kt b/app/src/main/java/org/lineageos/updater/deviceinfo/UpdaterCard.kt
+index 2d7795f..cd6a84b 100644
+--- a/app/src/main/java/org/lineageos/updater/deviceinfo/UpdaterCard.kt
++++ b/app/src/main/java/org/lineageos/updater/deviceinfo/UpdaterCard.kt
+@@ -5,6 +5,7 @@
+ 
+ package org.lineageos.updater.deviceinfo
+ 
++import android.app.ActivityManager
+ import android.graphics.RuntimeShader
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+@@ -299,7 +300,14 @@ fun UpdaterCard(
+ private fun Modifier.updaterHeaderPattern(
+     patternColor: Color,
+     sheenColor: Color,
+-): Modifier = drawWithCache {
++): Modifier = if (ActivityManager.isLowRamDeviceStatic()) {
++    /*
++     * The pattern shader runs dozens of circle tests per pixel, which takes
++     * old GPUs of low-RAM devices up to seconds per frame; keep the plain
++     * brand color there.
++     */
++    this
++} else drawWithCache {
+     /*
+      * Snap radius to height so each border lands at a circle start or center,
+      * avoiding random cropped arcs.
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
+index 9609642..fd841da 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
+@@ -5,6 +5,7 @@
+ 
+ package org.lineageos.updater.updatescheck
+ 
++import android.app.ActivityManager
+ import android.content.Context
+ import android.os.SystemClock
+ import android.text.format.DateFormat
+@@ -161,7 +162,11 @@ private fun StatusContent(
+             modifier = Modifier
+                 .size(AnimationSize)
+                 .semantics { contentDescription = text },
+-            iterations = iterations,
++            /*
++             * Every animation frame redraws the page; on low-RAM devices play
++             * the illustration once instead of forever.
++             */
++            iterations = if (ActivityManager.isLowRamDeviceStatic()) 1 else iterations,
+         )
+         SettingsBody(text)
+     }
+-- 
+2.51.0
+

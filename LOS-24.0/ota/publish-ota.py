@@ -152,7 +152,7 @@ def release_notes(prev, changes, name, sha):
 ---
 
 **Install:** flash `{name}` in TWRP, or update in Settings → System → \
-Updater on a build that already gets OTA updates. Magisk is turned off by \
+System updates on a build that already gets OTA updates. Magisk is turned off by \
 a ROM update when the ramdisk changed; flash the Magisk installer zip again.
 
 **sha256:** `{sha}`"""

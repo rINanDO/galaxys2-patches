@@ -25,6 +25,7 @@ PATCHED_REPOS=(
     "hardware/lineage/interfaces      hardware_lineage_interfaces"
     "hardware/ril                     hardware_ril"
     "packages/apps/Messaging          packages_apps_Messaging"
+    "packages/apps/Updater            packages_apps_Updater"
     "packages/modules/adb             packages_modules_adb"
     "packages/modules/Connectivity    packages_modules_Connectivity"
     "packages/modules/DnsResolver     packages_modules_DnsResolver"

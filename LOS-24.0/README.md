@@ -45,12 +45,12 @@ Your build will be put (after many hours) in:
 
 ## Publishing a build as an OTA update
 
-The Updater app in Settings → System → Updater reads its list of builds
-from `ota/i9100.json` in this repository (the `lineage.updater.uri`
-property in `device/samsung/i9100`). It offers a build when its `type`
-matches the installed one (`UNOFFICIAL`) and its `datetime` is newer than
-the installed build's `ro.build.date.utc`. It downloads the zip and
-reboots into recovery, which installs it.
+The Updater app in Settings → System → System updates reads its list of
+builds from `ota/i9100.json` in this repository (the
+`lineage.updater.uri` property in `device/samsung/i9100`). It offers a
+build when its `type` matches the installed one (`UNOFFICIAL`) and its
+`datetime` is newer than the installed build's `ro.build.date.utc`. It
+downloads the zip and reboots into recovery, which installs it.
 
 To publish a build, add its changelog entry to this README first, then:
 
@@ -399,6 +399,12 @@ on.
   device and so never published the active data subscription. SystemUI then
   showed an exclamation mark on the signal icon, although mobile data
   worked. The switch is now finished without a command.
+- **Slow Updater page** (`packages_apps_Updater` 0001): the card at the
+  top of Settings → System → System updates draws its circle pattern with
+  a runtime shader that tests dozens of circles per pixel, and the status
+  illustration below it animates forever, so every frame ran the shader
+  again. The Mali-400 took 0.5-2 s per frame. On low-RAM devices the card
+  keeps its plain brand color and the illustration plays once.
 - **Messaging with a new SIM** (`packages_apps_Messaging`): the SIM's
   display name is still empty while a newly inserted SIM is set up, and
   Messaging crashed with a NullPointerException on the first boot with the
@@ -775,9 +781,10 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 
 ### 20261129 (29 November 2026)
 
-- Updater: new builds show up in Settings → System → Updater, from the
-  GitHub releases of this repository. Install this build by hand; later
-  builds can come through the Updater.
+- Updater: new builds show up in Settings → System → System updates,
+  from the GitHub releases of this repository. Install this build by
+  hand; later builds can come through the Updater.
+- Updater: the System updates page no longer takes seconds per frame.
 
 ### 20261128 (28 November 2026)
 
