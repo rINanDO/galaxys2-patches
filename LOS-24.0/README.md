@@ -515,6 +515,13 @@ in patches. The main ones:
   `mmap()`, both threads waited on each other forever, and system_server,
   SystemUI and the watchdog then blocked on the lock too. The copies and
   `read()` now happen outside the lock, as in later Linux versions.
+- **Random crashes in JIT-compiled code**: ART writes JIT code through a
+  writable view and then flushes the CPU caches for the executable view
+  with `cacheflush()`. If a page of that range wasn't mapped yet, the
+  cache operation faulted as a write on the read-only view, and the
+  kernel skipped the rest of the range. The CPU then kept running old
+  instructions from its cache (SIGSEGV and "StackMap not found" aborts).
+  The kernel now flushes page by page and maps each page first.
 
 ### Hardware (`hardware/samsung`)
 
@@ -732,6 +739,9 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 
 - Kernel: no more complete freezes from an ashmem deadlock, seen while
   starting playback in DS audio under memory pressure.
+- Kernel (second build of 28 November, same zip name): apps no longer
+  crash at random while their code is JIT-compiled, seen in Netflix
+  right after it was installed.
 
 ### 20261127 (27 November 2026)
 
