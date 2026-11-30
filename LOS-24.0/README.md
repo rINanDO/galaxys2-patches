@@ -1004,8 +1004,9 @@ ramdisk from a slot on the HIDDEN partition when the slot holds a valid
 copy of its own ramdisk, and a TWRP zip writes the Magisk-patched copy
 there. The KERNEL partition isn't touched.
 
-1. Build the zips once; they hold only the install script and work with
-   any Magisk release:
+1. Download `i9100-magisk-installer.zip` and `i9100-magisk-uninstaller.zip`
+   from a release of this repository, or build them. They hold only the
+   install script and work with any Magisk release:
 
    ```
    device/samsung/galaxys2-common/magisk/make-magisk-zips.sh <output-dir>

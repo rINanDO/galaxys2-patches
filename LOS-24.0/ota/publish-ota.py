@@ -10,9 +10,12 @@
 #    by topic, followed by an install note and the zip's sha256. A file
 #    notes/YYYYMMDD.md next to this script replaces the generated changes,
 #    as for the first release, which summarizes the whole port.
-# 2. Uploads the zip to it. When the release already has a zip with the same
-#    name but other contents (a second build of the same day), the old zip is
-#    replaced.
+# 2. Uploads the zip to it, with the Magisk installer and uninstaller zips
+#    made by make-magisk-zips.sh of the device tree and the TWRP recovery tar
+#    for Odin and the partition table (PIT) from recoveries/ of the source
+#    tree. When the release already
+#    has a file with the same name but other contents (a second build of the
+#    same day, a changed installer), the old file is replaced.
 # 3. Adds the build to i9100.json next to this script, commits that file and
 #    pushes it. The Updater on the phone reads it from GitHub through the
 #    lineage.updater.uri property of the device tree.
@@ -29,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,6 +45,14 @@ README = os.path.join(HERE, "..", "README.md")
 JSON_FILE = os.path.join(HERE, f"{DEVICE}.json")
 API = f"https://api.github.com/repos/{REPO}"
 UPLOADS = f"https://uploads.github.com/repos/{REPO}"
+# galaxys2-patches sits in patches/ of the source tree
+MAGISK_ZIPS = os.environ.get("MAGISK_ZIPS_SCRIPT", os.path.join(
+    HERE, "..", "..", "..", "..",
+    "device", "samsung", "galaxys2-common", "magisk", "make-magisk-zips.sh"))
+TWRP_TAR = os.environ.get("TWRP_TAR", os.path.join(
+    HERE, "..", "..", "..", "..", "recoveries", "twrp-3.6.1_9.0-i9100.tar"))
+PIT = os.environ.get("PIT_FILE", os.path.join(
+    HERE, "..", "..", "..", "..", "recoveries", "i9100-LOS-24.0.pit"))
 
 
 def die(msg):
@@ -89,6 +101,37 @@ def sha256sum(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def magisk_zips(outdir):
+    """Builds the Magisk installer and uninstaller zips; returns their paths."""
+    if not os.path.exists(MAGISK_ZIPS):
+        die(f"{MAGISK_ZIPS} not found; set MAGISK_ZIPS_SCRIPT")
+    out = subprocess.run([MAGISK_ZIPS, outdir], check=True,
+                         capture_output=True, text=True).stdout
+    return out.split()
+
+
+def upload_asset(token, rel, path, ctype="application/zip"):
+    """Attaches `path` to the release unless it already has the same file."""
+    name = os.path.basename(path)
+    sha = sha256sum(path)
+    for asset in rel.get("assets", []):
+        if asset["name"] != name:
+            continue
+        if asset.get("digest") == f"sha256:{sha}":
+            print(f"The release already has {name}")
+            return
+        print(f"Replacing the release's older {name}")
+        api(token, "DELETE", f"{API}/releases/assets/{asset['id']}")
+    size = os.path.getsize(path)
+    print(f"Uploading {name} ({size / 1e6:.1f} MB)...")
+    with open(path, "rb") as f:
+        api(token, "POST",
+            f"{UPLOADS}/releases/{rel['id']}/assets?name={urllib.parse.quote(name)}",
+            data=f, headers={"Content-Type": ctype,
+                             "Content-Length": str(size)})
+    print(f"Uploaded {name}")
 
 
 def changelog_builds():
@@ -152,8 +195,24 @@ def release_notes(prev, changes, name, sha):
 ---
 
 **Install:** flash `{name}` in TWRP, or update in Settings → System → \
-System updates on a build that already gets OTA updates. Magisk is turned off by \
-a ROM update when the ramdisk changed; flash the Magisk installer zip again.
+System updates on a build that already gets OTA updates.
+
+**TWRP:** `{os.path.basename(TWRP_TAR)}` is TWRP 3.6.1 for the i9100; flash \
+it with Odin (PDA/AP slot). It holds only `recovery.img`.
+
+**Partition table:** `{os.path.basename(PIT)}` is the layout these builds use on \
+a 16 GB S2: system (FACTORYFS) 2 GiB, recovery 32 MiB, cache 76 MiB, data \
+12.5 GiB, which also holds internal storage (UMS shrinks to 8 MiB); EFS, \
+modem and the bootloader partitions keep their stock size. Repartitioning \
+with it in Odin (Re-Partition + PIT) erases system, data, cache and internal \
+storage, so back up first; flash TWRP in the same Odin run and format \
+system, data and cache in TWRP afterwards.
+
+**Magisk:** copy `i9100-magisk-installer.zip` from this release to the phone \
+next to a Magisk release APK (for example in `/sdcard/ROMS`) and flash it in \
+TWRP; `i9100-magisk-uninstaller.zip` removes Magisk again. Don't install \
+Magisk from the app. A ROM update turns Magisk off when the ramdisk changed; \
+flash the installer zip again.
 
 **sha256:** `{sha}`"""
 
@@ -165,6 +224,9 @@ def main():
     if len(args) != 1:
         die("usage: publish-ota.py [--dry-run] <zip>")
     zpath = os.path.abspath(args[0])
+    for path, var in ((TWRP_TAR, "TWRP_TAR"), (PIT, "PIT_FILE")):
+        if not os.path.exists(path):
+            die(f"{path} not found; set {var}")
     name = os.path.basename(zpath)
     m = re.fullmatch(rf"lineage-(\d+\.\d+)-(\d{{8}})-([A-Z]+)-{DEVICE}\.zip", name)
     if not m:
@@ -216,6 +278,10 @@ def main():
     print(f"Built:    {meta['post-timestamp']} (post-timestamp)")
     print(f"Notes:\n{notes}\n")
     if dry:
+        with tempfile.TemporaryDirectory() as tmp:
+            zips = [os.path.basename(z) for z in magisk_zips(tmp)]
+        zips += [os.path.basename(TWRP_TAR), os.path.basename(PIT)]
+        print(f"Dry run: would also upload {', '.join(zips)}")
         print("Dry run: would create/update the release, upload the zip and push "
               f"this entry to {os.path.relpath(JSON_FILE)}:")
         print(json.dumps(entry, indent=2))
@@ -233,24 +299,12 @@ def main():
         api(token, "PATCH", f"{API}/releases/{rel['id']}", body={"body": notes})
         print(f"Release {tag} exists; updated its notes")
 
-    upload = True
-    for asset in rel.get("assets", []):
-        if asset["name"] != name:
-            continue
-        if asset.get("digest") == f"sha256:{sha}":
-            print("The release already has this zip")
-            upload = False
-        else:
-            print("Replacing the release's older zip with the same name")
-            api(token, "DELETE", f"{API}/releases/assets/{asset['id']}")
-    if upload:
-        print("Uploading the zip; this takes a while...")
-        with open(zpath, "rb") as f:
-            api(token, "POST",
-                f"{UPLOADS}/releases/{rel['id']}/assets?name={urllib.parse.quote(name)}",
-                data=f, headers={"Content-Type": "application/zip",
-                                 "Content-Length": str(size)})
-        print("Uploaded")
+    upload_asset(token, rel, zpath)
+    upload_asset(token, rel, TWRP_TAR, "application/x-tar")
+    upload_asset(token, rel, PIT, "application/octet-stream")
+    with tempfile.TemporaryDirectory() as tmp:
+        for path in magisk_zips(tmp):
+            upload_asset(token, rel, path)
 
     with open(JSON_FILE) as f:
         builds = json.load(f)
