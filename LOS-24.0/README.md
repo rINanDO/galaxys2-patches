@@ -799,6 +799,10 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   about 20 s instead of about 150 s.
 - USB host: the modem's internal USB bus is hidden from apps again. The
   overlay still used the pre-Android 11 name `config_usbHostBlacklist`.
+- Camera: zoom works again after a 1080p recording. The M5MO ignores zoom
+  while it outputs 1080p, and Open Camera doesn't restart the preview after
+  recording, so the camera HAL now restarts it at 720p itself. Zoom during
+  1080p recording still doesn't work (camera firmware); 720p keeps zoom.
 
 ### 20261129 (29 November 2026)
 
