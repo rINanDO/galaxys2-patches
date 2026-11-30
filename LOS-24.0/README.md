@@ -797,6 +797,8 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   gets the registered cell as reference location, so the SiRF library
   asks `supl.google.com` for assistance data. A cold start gets a fix in
   about 20 s instead of about 150 s.
+- USB host: the modem's internal USB bus is hidden from apps again. The
+  overlay still used the pre-Android 11 name `config_usbHostBlacklist`.
 
 ### 20261129 (29 November 2026)
 
