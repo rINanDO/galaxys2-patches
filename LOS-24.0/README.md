@@ -326,6 +326,15 @@ on.
   after the close and dropped the shade's textures and text layouts, so
   the next open had to rebuild them. The trim now runs 10 s after the
   collapse and is skipped when the shade has been opened again.
+- **Status bar clock with seconds** (`frameworks_base` 0035): every
+  second, `setText()` requested a layout that reached the root of the
+  window, and in the shade header that measured the whole shade. A new
+  time of the same width now only redraws.
+- **No GC after the shade closes** (`frameworks_base` 0036): with
+  `jank_perceptible_narrow`, SystemUI counted as a background process
+  each time the shade closed (`PERSISTENT_UI` -> `PERSISTENT`), and ART
+  ran a full compacting GC, about 0.7 s of CPU. Persistent processes
+  count as jank perceptible again, as before the narrowing.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);
@@ -797,21 +806,31 @@ in patches. The main ones:
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 
-### 20261201 (1 December 2026)
+### 20261130 (30 November 2026)
 
 - Notification shade: opening it is smoother. The median frame went
-  from about 55 to 40 ms; it still doesn't reach 60 fps.
+  from about 55 to 36 ms and janky frames from about 55% to 40%; it
+  still doesn't reach 60 fps.
   - SystemUI no longer drops the shade's graphics memory right after
     every close, only when it stays closed for 10 s.
   - The GPU clock now goes from 100 straight to 267 MHz when the GPU
     gets busy and steps down later; before, a short animation never got
     past 160 MHz.
+  - With seconds shown, the status bar clock no longer re-measures the
+    whole shade every second; a new time of the same width only redraws.
+  - The shade goes on its own display window instead of being copied
+    into the framebuffer by SurfaceFlinger with the GPU on every frame
+    (libhwc); SurfaceFlinger uses about 20% less CPU while it moves.
+  - The wallpaper no longer zooms while the shade opens or an app
+    launches, so it can stay on a display window too.
+- SystemUI no longer runs a full garbage collection after every shade
+  close (about 0.7 s of CPU each time, right as you return to the app).
+  Persistent processes count as foreground for the garbage collector
+  again.
 - Kernel: the GPU clock and voltage controls
   (`/sys/class/misc/gpu_{clock,voltage}_control`) wrote past the 4210's
   3-step DVFS table and were world-writable; they now use the real
   table size and are root-only.
-
-### 20261130 (30 November 2026)
 
 - GPS: assisted GPS works. The GNSS HAL may resolve host names, and it
   gets the registered cell as reference location, so the SiRF library

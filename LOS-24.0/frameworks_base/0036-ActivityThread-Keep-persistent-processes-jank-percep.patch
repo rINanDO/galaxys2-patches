@@ -1,0 +1,51 @@
+From c02d367c9581f7cbf234b08c7c7ce7433595b1db Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 30 Nov 2026 23:03:57 +0100
+Subject: [PATCH 36/36] ActivityThread: Keep persistent processes jank
+ perceptible
+
+With jank_perceptible_narrow, only PERSISTENT_UI, TOP, IMPORTANT_FOREGROUND
+and TOP_SLEEPING count as jank perceptible, and system_server is an
+explicit exception. SystemUI drops from PERSISTENT_UI to PERSISTENT each
+time the notification shade closes, so ART treats it as a background
+process and runs a full compacting GC (CollectorTransition), and moves
+back to the foreground collector when the shade opens again.
+
+On slow devices that GC is most of a second of CPU after every close,
+right as the user returns to the app below. Count PROCESS_STATE_PERSISTENT
+as jank perceptible again, as all persistent processes were before the
+narrowing.
+
+On a Galaxy S2 (Exynos 4210, 2 cores), SystemUI's GC thread used 3.6 s of
+CPU over 5 shade open/close cycles before and under 50 ms after. Its Java
+heap stays at the foreground size (22 MB used of 45 MB), about 3-6 MB
+more PSS.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I6429fedc349583f22ee7d6016c67b91f1d9af108
+---
+ core/java/android/app/ActivityThread.java | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/core/java/android/app/ActivityThread.java b/core/java/android/app/ActivityThread.java
+index b7d9f653023e..f47cf1031f75 100644
+--- a/core/java/android/app/ActivityThread.java
++++ b/core/java/android/app/ActivityThread.java
+@@ -4330,6 +4330,13 @@ public final class ActivityThread extends ClientTransactionHandler
+             if (isSystem()) {
+                 return VM_PROCESS_STATE_JANK_PERCEPTIBLE;
+             }
++            // SystemUI drops from PERSISTENT_UI to PERSISTENT each time the shade closes,
++            // and ART answers with a full compacting GC: on slow devices that is most of
++            // a second of CPU, right as the user goes back to the app below. Persistent
++            // processes stay jank perceptible, as they were before the narrowing.
++            if (processState == ActivityManager.PROCESS_STATE_PERSISTENT) {
++                return VM_PROCESS_STATE_JANK_PERCEPTIBLE;
++            }
+         }
+ 
+         return VM_PROCESS_STATE_JANK_IMPERCEPTIBLE;
+-- 
+2.51.0
+

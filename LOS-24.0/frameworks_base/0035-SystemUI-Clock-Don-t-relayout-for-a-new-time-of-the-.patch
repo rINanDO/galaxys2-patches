@@ -1,0 +1,85 @@
+From 94d7e15b97689cf7edcadf97058ae2090ddfa126 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 30 Nov 2026 23:03:57 +0100
+Subject: [PATCH 35/36] SystemUI: Clock: Don't relayout for a new time of the
+ same width
+
+With seconds shown, the clock's text changes every second, and setText()
+on a wrap_content TextView requests a layout that travels up to the root
+of the window. For the clock in the shade header that measures the
+whole notification shade, every second, also while it animates.
+
+When the new time is as wide as the old one, skip the layout request
+and only redraw: TextView rebuilds its text layout at the current width
+in onDraw(). A forced update, a pending layout or a change in width
+still relayouts as before.
+
+On a Galaxy S2 (Exynos 4210), opening and closing the shade with seconds
+shown went from 50% to 40% janky frames, the median frame from 42 to
+34 ms and the 95th percentile from 150 to 117 ms; with seconds hidden it
+was 36%.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I978de9c2fa7b24964ce4468289e62dc426c243a3
+---
+ .../systemui/statusbar/policy/Clock.java      | 25 ++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
+index 0922292e6fe5..452be04d2788 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
+@@ -33,6 +33,7 @@ import android.os.Handler;
+ import android.os.Parcelable;
+ import android.os.SystemClock;
+ import android.os.UserHandle;
++import android.text.Layout;
+ import android.text.Spannable;
+ import android.text.SpannableStringBuilder;
+ import android.text.TextUtils;
+@@ -98,6 +99,8 @@ public class Clock extends TextView implements
+ 
+     private int mAmPmStyle = AM_PM_STYLE_GONE;
+     private boolean mShowSeconds;
++    // Set while setText() runs for a new time of the same width, see updateClock()
++    private boolean mSkipRelayout;
+     private ContentObserver mContentObserver;
+     private Handler mSecondsHandler;
+ 
+@@ -288,11 +291,31 @@ public class Clock extends TextView implements
+         // wrap_content width and TextView always relayouts for this). Avoid needless
+         // relayout if the text didn't actually change.
+         if (forceTextUpdate || !TextUtils.equals(smallTime, getText())) {
+-            setText(smallTime);
++            // With seconds shown the text changes every second, and the relayout reaches
++            // the root of the window: in the shade header that measures the whole shade.
++            // A new time of the same width needs no layout, only a redraw.
++            mSkipRelayout = !forceTextUpdate && isLaidOut() && !isLayoutRequested()
++                    && Layout.getDesiredWidth(smallTime, getPaint())
++                            == Layout.getDesiredWidth(getText(), getPaint());
++            try {
++                setText(smallTime);
++            } finally {
++                mSkipRelayout = false;
++            }
+         }
+         setContentDescription(mContentDescriptionFormat.format(mCalendar.getTime()));
+     }
+ 
++    @Override
++    public void requestLayout() {
++        if (mSkipRelayout) {
++            // TextView dropped its text layout; onDraw rebuilds it at the current width
++            invalidate();
++            return;
++        }
++        super.requestLayout();
++    }
++
+     final void updateClock() {
+         updateClock(false);
+     }
+-- 
+2.51.0
+
