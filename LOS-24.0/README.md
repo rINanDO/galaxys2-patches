@@ -320,6 +320,12 @@ on.
   of the registration state is used, as Android 9 and older did through
   `getCellLocation()`. A cold start now gets a fix in about 20 s instead
   of about 150 s.
+- **Notification shade memory trim** (`frameworks_base` 0034): SystemUI
+  trimmed its graphics memory (`TRIM_MEMORY_UI_HIDDEN`) every time the
+  shade collapsed. That held the main thread for about 470 ms right
+  after the close and dropped the shade's textures and text layouts, so
+  the next open had to rebuild them. The trim now runs 10 s after the
+  collapse and is skipped when the shade has been opened again.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);
@@ -790,6 +796,20 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261201 (1 December 2026)
+
+- Notification shade: opening it is smoother. The median frame went
+  from about 55 to 40 ms; it still doesn't reach 60 fps.
+  - SystemUI no longer drops the shade's graphics memory right after
+    every close, only when it stays closed for 10 s.
+  - The GPU clock now goes from 100 straight to 267 MHz when the GPU
+    gets busy and steps down later; before, a short animation never got
+    past 160 MHz.
+- Kernel: the GPU clock and voltage controls
+  (`/sys/class/misc/gpu_{clock,voltage}_control`) wrote past the 4210's
+  3-step DVFS table and were world-writable; they now use the real
+  table size and are root-only.
 
 ### 20261130 (30 November 2026)
 
