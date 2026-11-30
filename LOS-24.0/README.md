@@ -801,8 +801,16 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   overlay still used the pre-Android 11 name `config_usbHostBlacklist`.
 - Camera: zoom works again after a 1080p recording. The M5MO ignores zoom
   while it outputs 1080p, and Open Camera doesn't restart the preview after
-  recording, so the camera HAL now restarts it at 720p itself. Zoom during
-  1080p recording still doesn't work (camera firmware); 720p keeps zoom.
+  recording, so the camera HAL now restarts it at 720p itself.
+- Camera: zoom works during 1080p recording, up to 2.13×. The M5MO
+  ignores its own zoom at 1080p, so the FIMC scaler now crops the middle
+  of the frame and scales it back up (kernel and camera HAL). 2.13× keeps
+  30 fps without dropped frames; above about 2.5× FIMC can't keep up, so
+  the kernel refuses more than 2.4×. Above 1.5× a 720p recording, zoomed
+  by the camera itself, keeps more detail.
+- Wi-Fi: verbose logging is no longer forced on in these userdebug
+  builds; it follows the developer option again. It logged several lines
+  a second.
 
 ### 20261129 (29 November 2026)
 
