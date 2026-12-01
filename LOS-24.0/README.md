@@ -725,7 +725,10 @@ in patches. The main ones:
   in `writeNativeHandle()`).
 - **Sensors**: the sensors HAL can control the input sensors, and waits
   for the compass input node, which could appear late and leave
-  auto-rotate dead until a reboot.
+  auto-rotate dead until a reboot. The accelerometer runs at the rate the
+  apps ask for: the HAL never passed it to libakm, so it always ran at
+  about 94 Hz, through the real-time SensorService thread, as long as
+  auto-rotate or any app listened.
 - **Telephony**: IRadio 1.4 is declared in the VINTF manifest.
   `libsecril-shim`:
   - data calls always ask for an IPv4 context, because Samsung's RIL can't
@@ -805,6 +808,14 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261201 (1 December 2026)
+
+- Sensors: the accelerometer runs at the rate the apps ask for instead
+  of always about 94 Hz. With the screen on, auto-rotate alone now gets
+  about 14 readings a second; in a game whose ad libraries watch the
+  sensors, system_server's real-time sensor thread uses about 4.5x less
+  CPU (1390 -> 310 ms per 30 s).
 
 ### 20261130 (30 November 2026)
 
