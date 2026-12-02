@@ -135,7 +135,8 @@ def upload_asset(token, rel, path, ctype="application/zip"):
 
 
 def changelog_builds():
-    """{date: [bullet, ...]} from the README's changelog, one line per bullet."""
+    """{date: [bullet, ...]} from the README's changelog, one line per bullet
+    plus one per nested bullet."""
     with open(README) as f:
         text = f.read()
     m = re.search(r"^## Changelog\n(.*?)(?=^## |\Z)", text, re.M | re.S)
@@ -145,8 +146,16 @@ def changelog_builds():
     for sec in re.finditer(r"^### (\d{8})\b.*?\n(.*?)(?=^### |\Z)",
                            m.group(1), re.M | re.S):
         bullets = re.split(r"^- ", sec.group(2).strip(), flags=re.M)
-        builds[sec.group(1)] = [" ".join(b.split()) for b in bullets if b.strip()]
+        builds[sec.group(1)] = [flatten(b) for b in bullets if b.strip()]
     return builds
+
+
+def flatten(bullet):
+    """One bullet's text on one line; its nested "  - " bullets stay
+    separate lines, each joined to one line, as "  - text"."""
+    parts = re.split(r"^\s+- ", bullet, flags=re.M)
+    return "\n".join([" ".join(parts[0].split())] +
+                     [f"  - {' '.join(p.split())}" for p in parts[1:]])
 
 
 def previous_release(date):
