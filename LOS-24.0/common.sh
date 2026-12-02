@@ -24,6 +24,7 @@ PATCHED_REPOS=(
     "hardware/libhardware_legacy      hardware_libhardware_legacy"
     "hardware/lineage/interfaces      hardware_lineage_interfaces"
     "hardware/ril                     hardware_ril"
+    "packages/apps/FMRadio            packages_apps_FMRadio"
     "packages/apps/Messaging          packages_apps_Messaging"
     "packages/apps/Updater            packages_apps_Updater"
     "packages/modules/adb             packages_modules_adb"

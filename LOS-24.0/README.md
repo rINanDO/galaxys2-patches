@@ -434,6 +434,9 @@ on.
   SIM. It stores an empty name until the next refresh fills it in. Same
   change as on 20.0, where it is tested; the new-SIM case is not tested on
   24.0.
+- **FM radio backend** (`packages_apps_FMRadio` 0001): libfmjni gets an
+  `si4709` vendor choice that builds the Si4709 backend from
+  `galaxys2-common/fmradio`.
 - **Storage after a framework restart** (`system_vold`): vold detaches the
   old FUSE mount on `/storage/emulated` when it unmounts the volume. On this
   kernel it was left behind on top of the new one, and the adb shell and
@@ -698,6 +701,14 @@ in patches. The main ones:
   aconfigd, the libgps shim calling the real `get_gps_interface`, and many
   SELinux fixes (vendor libraries labelled as same-process HALs, ION,
   GNSS, dhd, sysfs nodes).
+- **FM radio**: a libfmjni backend for the Si4709 behind Samsung's
+  `/dev/fmradio` (frequencies in 10 kHz units; tune, seek, scan, mute,
+  RDS station name and radio text decoded from the driver's group
+  buffer). The tuner's output is wired to LINE1 of the MC-1N2 codec: the
+  audio HAL has an FM tuner input that routes LINE1 to the ADC, and the
+  app plays what it records like media. `/dev/fmradio` has its own
+  SELinux type for the app (which runs as system). The kernel no longer
+  logs every RDS poll that finds no new group.
 - **Watchdog kills of system_server**: a VINTF interface without a service
   (`ISunlightEnhancement`) is no longer declared.
 - **Slow shutdown**: the zram swapoff at shutdown, which takes minutes on
@@ -817,6 +828,13 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   about 70-100 cd/m2 instead of 40.
 - Display: LiveDisplay's adaptive backlight (the panel's ACL, which
   dims bright and white screens from 70 cd/m2 up) is off by default.
+- FM radio: the LineageOS FM Radio app works with the Si4709 tuner,
+  through wired headphones as the antenna, with RDS station name and
+  radio text. Its sound plays like media, so the volume keys and the
+  speaker work.
+- Apps: NewPipe 0.29.3 and Aurora Store 4.8.5 are included, as the
+  official signed releases, so a copy installed from the same source
+  counts as an update and both keep updating themselves.
 
 ### 20261201 (1 December 2026)
 
@@ -908,8 +926,8 @@ Work in progress. The ROM builds and boots to the home screen on 24.0
 recording with sound, hardware video playback (720p60 in NewPipe at about
 50-58 fps, limited by the CPU), GPS (first fix in about 20 s cold with
 assisted GPS over SUPL, about 150 s without a network), phone calls with call volume, SMS, mobile data
-(GSM/EDGE), Bluetooth audio (A2DP), `adb install`, `adb reboot recovery`,
-Magisk root.
+(GSM/EDGE), Bluetooth audio (A2DP), FM radio with RDS, `adb install`,
+`adb reboot recovery`, Magisk root.
 
 Android 17 changes that needed fixes on top of the 23.2 port:
 

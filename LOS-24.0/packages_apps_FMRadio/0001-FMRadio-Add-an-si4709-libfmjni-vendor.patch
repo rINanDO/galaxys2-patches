@@ -1,0 +1,30 @@
+From 4587618e367c66e7951e01b29b57770155def51d Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 2 Dec 2026 11:22:14 +0100
+Subject: [PATCH] FMRadio: Add an si4709 libfmjni vendor
+
+Devices with a Silicon Labs Si4709 provide the backend sources as
+libfmjni-si4709-srcs and set the libfmjni vendor to si4709.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I2163b22c5e22829ddbd441989230ca7236ffdeed
+---
+ jni/fmr/Android.bp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/jni/fmr/Android.bp b/jni/fmr/Android.bp
+index 07bb401..378a29e 100644
+--- a/jni/fmr/Android.bp
++++ b/jni/fmr/Android.bp
+@@ -25,6 +25,7 @@ cc_library_shared {
+     srcs: select(soong_config_variable("libfmjni", "vendor"), {
+         "qcom": [":libfmjni-qcom-srcs"],
+         "slsi": [":libfmjni-slsi-srcs"],
++        "si4709": [":libfmjni-si4709-srcs"],
+         default: [
+             "fmr_core.cpp",
+             "fmr_err.cpp",
+-- 
+2.51.0
+
