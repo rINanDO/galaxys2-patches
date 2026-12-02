@@ -809,6 +809,15 @@ in patches. The main ones:
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 
+### 20261202 (2 December 2026)
+
+- Display: auto-brightness is about twice as bright indoors. Its nits
+  table described a different panel; it now uses the ld9040's real
+  candela steps (30-300 cd/m2), so in a normal room the screen gets
+  about 70-100 cd/m2 instead of 40.
+- Display: LiveDisplay's adaptive backlight (the panel's ACL, which
+  dims bright and white screens from 70 cd/m2 up) is off by default.
+
 ### 20261201 (1 December 2026)
 
 - Sensors: the accelerometer runs at the rate the apps ask for instead
