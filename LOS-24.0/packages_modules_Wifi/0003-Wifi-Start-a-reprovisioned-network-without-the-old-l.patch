@@ -1,0 +1,48 @@
+From b6e229124eb4d83996431c2db2e9aa9011864e08 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Thu, 3 Dec 2026 12:19:21 +0100
+Subject: [PATCH] Wifi: Start a reprovisioned network without the old link
+ properties
+
+When the gateway stops answering, ClientModeImpl reprovisions in place:
+it registers a new network agent and restarts IpClient. The new agent
+got the old LinkProperties, so ConnectivityService added its routes
+right away, before maybeShutdownIpclient() cleared the interface
+addresses. A kernel that drops all routes of an interface when its last
+IPv4 address goes (Linux 3.0) then left the network without a default
+route, and the new DHCP lease brought the same LinkProperties, so the
+routes were never sent again: Wi-Fi stayed connected without internet.
+
+Start the new agent with empty link properties, as on a fresh connect;
+it gets its routes from the DHCP lease.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I7480d96abdad721664b7cd9e8c695a561ae22e51
+---
+ service/java/com/android/server/wifi/ClientModeImpl.java | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index e4acaea9c7..bee26b276c 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -4368,6 +4368,15 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                 getConnectedWifiConfigurationInternal(), getConnectedBssidInternal());
+ 
+         mWifiInfo.setInetAddress(null);
++        // Start the new agent without the old link properties, as on a fresh connect.
++        // Its routes would go in before maybeShutdownIpclient() clears the interface
++        // addresses, and a kernel that drops all routes of an interface when its last
++        // IPv4 address goes leaves the network without a default route; the new DHCP
++        // lease brings the same properties, so they are never sent again.
++        synchronized (mDhcpResultsParcelableLock) {
++            mDhcpResultsParcelable = new DhcpResultsParcelable();
++        }
++        mLinkProperties = new LinkProperties();
+         if (mNetworkAgent != null) {
+             if (SdkLevel.isAtLeastT()) {
+                 mNetworkAgent.unregisterAfterReplacement(NETWORK_AGENT_TEARDOWN_DELAY_MS);
+-- 
+2.51.0
+

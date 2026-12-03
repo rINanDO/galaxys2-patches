@@ -162,6 +162,14 @@ on.
   Discovery offload, so a router that checks the phone's IPv6 addresses
   every few seconds woke it about every 4 s and drained the battery at
   25-39 %/h with the screen off (measured on 23.2).
+  0003: when the router stops answering, Wi-Fi reconnects without
+  dropping the link and registers a new network. It registered that
+  network with the old address and routes, which went in just before
+  the old address was cleared; on this 3.0 kernel removing the last
+  IPv4 address drops every route of the interface, and the new DHCP
+  lease brought the same routes, so they were never added again: Wi-Fi
+  stayed connected without internet. The new network now starts empty,
+  as on a fresh connect, and gets its routes after DHCP.
 - **Mobile data with the Samsung RIL** (`system_netd` 0004): netd can add a
   rule for the kernel's directly-connected routes, without which IPv4 mobile
   data has no default route. Enable it in the device tree with
@@ -554,6 +562,25 @@ in patches. The main ones:
   USB function was switched, the host's next adb packet could be written
   into a buffer that had already been freed, which corrupted memory and
   panicked the kernel.
+- **USB keyboards and mice through a hub** (USB host, `shost`): a low- or
+  full-speed device behind a high-speed hub, as in OTG adapters with a
+  built-in hub, has to be reached with split transactions, and Samsung's
+  OTG host driver noted the hub's address and port but never enabled
+  them, so keyboards and mice failed with error -71 while USB sticks
+  worked. The driver now sends each packet as a start-split and
+  complete-split to the hub's transaction translator, retries on NYET,
+  and hands the result to its usual handlers. With one packet per channel
+  run, a control request's data stage could start with the previous
+  request's data toggle; it now always starts with DATA1. Interrupt
+  endpoints behind the hub are polled at their interval in microframes
+  and start at microframe 0 of a frame, where the hub accepts their
+  start-split (a mouse whose polls fell late in the frame only got NYET).
+  A hub on the OTG port no longer autosuspends: this controller reported
+  a disconnect when the hub's port was suspended, so a hub plugged in
+  empty dropped off the bus after 2 s. A multi-TT hub keeps its address.
+- **Ctrl-Alt-Del**: a USB keyboard's Ctrl-Alt-Del restarted the phone at
+  once, without syncing (the console keyboard's default). It now only
+  signals init, which ignores it.
 - **Modem and Wi-Fi wakeups**: the wakelock to wakeup source conversion
   rounded every hold shorter than a second down to 0 (HZ=200), so the AP
   could suspend before rild read an incoming call or SMS, and the Wi-Fi
@@ -819,6 +846,22 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261203 (3 December 2026)
+
+- USB: keyboards and mice work through an OTG adapter with a built-in
+  hub. The OTG host driver never sent the split transactions a hub needs
+  for low- and full-speed devices, so only USB sticks worked; it now does
+  (tested with a Trust and a Dell keyboard and a Dell mouse). A hub
+  plugged in empty no longer drops off after 2 s, so a device can be
+  plugged into it later.
+- USB: Ctrl-Alt-Del on a USB keyboard no longer restarts the phone at
+  once.
+- Wi-Fi: after a short loss of the router, Wi-Fi could stay connected
+  without internet until it was turned off and on. It reconnects in
+  place and the new connection lost its routes in a race with clearing
+  the old address (about 1 in 7 forced router losses before, 0 in 8 with
+  the fix).
 
 ### 20261202 (2 December 2026)
 
