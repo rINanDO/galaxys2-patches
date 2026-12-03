@@ -829,6 +829,15 @@ in patches. The main ones:
   move, compares the horizontal distance in metres with its thresholds; it
   added up raw degree and altitude differences, so only altitude changes
   counted as movement.
+- **Mali uniform lookup** (`vendor/samsung/galaxys2-common`, `libMali.so`):
+  `bs_lookup_uniform_location` compared a uniform name with each stored
+  symbol name over the looked-up name's length and only then checked that
+  the stored name ended there, so a shorter stored name at the end of a
+  mapped page was read past its end. SurfaceFlinger crashed (SIGSEGV in
+  `glGetUniformLocation`) while priming its shader cache, and any app's
+  renderer could. Both such comparisons in the blob are patched to compare
+  the lengths first; `fix-libMali-memcmp.py` there makes the patched blob
+  from the original.
 
 ## LOS-20.0 patches that are no longer needed
 
@@ -862,6 +871,9 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   place and the new connection lost its routes in a race with clearing
   the old address (about 1 in 7 forced router losses before, 0 in 8 with
   the fix).
+- Graphics: fixed a crash in the Mali driver's uniform lookup that could
+  restart SurfaceFlinger (the screen) during boot or crash an app's
+  rendering. It read past the end of a shader variable name.
 
 ### 20261202 (2 December 2026)
 
