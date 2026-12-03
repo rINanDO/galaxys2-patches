@@ -126,8 +126,9 @@ aborts that and resets the patched repos with `repo sync`.
   `galaxys2-24.0.xml`. `galaxys2-common`, `i9100` and the kernel use
   `lineage-24.0`, branched from `lineage-23.2`. `hardware/samsung` uses
   `lineage-24.0-exynos4`, branched from `lineage-23.2-exynos4`, the only
-  branch with the exynos4 HALs. The GCC 4.9 toolchain and `vendor/samsung`
-  stay on `lineage-20.0` (the only branch with the i9100 blobs).
+  branch with the exynos4 HALs. `vendor/samsung` uses `lineage-24.0`, to
+  which the i9100 blobs were added from `lineage-20.0`. The GCC 4.9
+  toolchain stays on `lineage-20.0`.
 
 ## What the patches address
 

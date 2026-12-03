@@ -16,7 +16,7 @@
   <project name="rINanDO/android_hardware_samsung" path="hardware/samsung" remote="github" revision="lineage-24.0-exynos4" />
 
   <!-- VENDOR: only lineage-20.0 has the i9100 blobs -->
-  <project name="rINanDO/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-20.0" clone-depth="1" />
+  <project name="rINanDO/proprietary_vendor_samsung" path="vendor/samsung" remote="github" revision="lineage-24.0" clone-depth="1" />
 
   <!-- WEBVIEW: newer versions need GLES 3, so they lose GPU rendering on the
        Mali-400. 145 is the last prebuilt that still runs on GLES 2. -->
