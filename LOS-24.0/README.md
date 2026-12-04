@@ -151,6 +151,39 @@ on.
   version checks and stop the local network, loopback and UID permission
   code from aborting without BPF maps, and `packages_modules_NetworkStack`
   0016-0017 adapt `IpClientLinkObserver` to the reverted netlink code.
+- **Background network restrictions without BPF** (`system_netd` 0005,
+  `packages_modules_Connectivity` 0015, `packages_modules_DnsResolver`
+  0002): Doze, App Standby, Android 16's
+  background restriction and LineageOS's per-app network switch are BPF
+  firewall chains, which did nothing on this kernel, so apps kept their
+  network with the screen off and in the background (incoming Wi-Fi
+  traffic woke an idle phone about every 47 s). netd builds them as iptables
+  chains again, as on Android 12 (`fw_dozable`, `fw_standby`,
+  `fw_background`, `fw_restricted`, ..., each with an `_in` chain for
+  incoming packets). Without BPF, Connectivity keeps its configuration,
+  UID owner and data saver maps in memory, so blocked reasons, the blocked
+  status apps are told and the socket destroying work as with BPF, and it
+  sends every firewall change on to netd. The owner match comes from the
+  kernel's `xt_qtaguid`, which also works on incoming packets; as with BPF,
+  incoming packets are only dropped when they belong to a socket of a
+  blocked app, so ICMP replies and errors still arrive. The kernel closes
+  the connections of an app that gets blocked (see "Closing the sockets
+  of blocked apps" under the kernel fixes). The DNS resolver refuses the
+  lookups of a blocked app at once, as with BPF: when its BPF helper finds
+  no maps, it asks netd's firewall through a new `is_uid_blocked`
+  callback; before, the lookups went out from netd's own socket.
+- **Traffic statistics without BPF** (`system_netd` 0005,
+  `packages_modules_Connectivity` 0015): Android 16 counts traffic per app
+  and per interface only in BPF maps, so data usage stayed at zero and
+  netd's accounting rules failed to load (they use `xt_bpf`). The kernel's
+  `xt_qtaguid` counts it instead, as up to Android 9: netd adds the
+  `-m owner --socket-exists` tracking rules, and Connectivity reads
+  `/proc/net/xt_qtaguid/stats` (per app, turned into the increments the
+  BPF map gave) and `iface_stat_fmt` (per interface), also for
+  `TrafficStats`. Foreground traffic is counted apart through qtaguid's
+  counter sets. `init.smdk4210.rc` gives the files the groups qtaguid
+  checks (`net_bw_stats`, `net_bw_acct`), and system_server may write the
+  `ctrl` file.
 - **Video freezing after a surface change** (`frameworks_av` 0017): the SEC AVC
   decoder aligns its port height after its buffers were allocated. ACodec then
   set a new surface to that size, and the surface dropped every buffer, so a
@@ -579,6 +612,13 @@ in patches. The main ones:
   A hub on the OTG port no longer autosuspends: this controller reported
   a disconnect when the hub's port was suspended, so a hub plugged in
   empty dropped off the bus after 2 s. A multi-TT hub keeps its address.
+- **Closing the sockets of blocked apps**: `SOCK_DESTROY` is enabled
+  (`CONFIG_INET_DIAG_DESTROY`). The Android backport in this kernel only
+  had the TCP and sock_diag halves; inet_diag gets the missing
+  `inet_diag_find_one_icsk()` (also for IPv4-mapped IPv6 sockets) and
+  passes `SOCK_DESTROY` on to TCP. When an app loses its network,
+  Connectivity closes its connections at once instead of leaving them to
+  time out.
 - **Ctrl-Alt-Del**: a USB keyboard's Ctrl-Alt-Del restarted the phone at
   once, without syncing (the console keyboard's default). It now only
   signals init, which ignores it.
@@ -856,6 +896,20 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261204 (4 December 2026)
+
+- Battery: apps lose their network in the background, in Doze and in
+  App Standby, as on other Android 16 phones. These restrictions did
+  nothing on this kernel, so an app could keep a connection open with
+  the screen off and wake the phone for every packet. Apps are told they
+  are blocked, their open connections are closed at once and their DNS
+  lookups fail without going out.
+- Statistics: traffic is counted per app and per network again, so
+  Settings shows data usage.
+- Updater: "Recent changes" and "View downloads" open the GitHub
+  releases page, which has the changelogs, instead of the LineageOS
+  website.
 
 ### 20261203 (3 December 2026)
 

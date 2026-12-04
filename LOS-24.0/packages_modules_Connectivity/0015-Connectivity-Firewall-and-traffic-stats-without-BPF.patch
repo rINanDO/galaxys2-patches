@@ -1,0 +1,697 @@
+From 168331b13b4f80584daf4ff48756e073c18e031a Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Fri, 4 Dec 2026 22:00:32 +0100
+Subject: [PATCH] Connectivity: Firewall and traffic stats without BPF
+
+- BpfNetMaps keeps the configuration, UID owner and data saver maps in
+  memory when the kernel has no BPF (InMemoryBpfMap), so blocked
+  reasons, the blocked status apps get and the socket destroying work
+  as with BPF, and sends every firewall chain change to netd, which
+  enforces it with iptables. Local network and stats maps stay off.
+- Read the traffic stats from xt_qtaguid when netd has no BPF maps:
+  per UID from /proc/net/xt_qtaguid/stats (turned into increments, as
+  the BPF map gave), per interface from iface_stat_fmt, also for
+  TrafficStats, and set the counter sets through the ctrl file.
+- BpfDump: don't crash dumpsys on a missing map.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I08d01ae9897f55da2f7b36b45befc3307a2cebc2
+---
+ .../server/net/NetworkStatsFactory.java       |   7 +
+ .../server/net/NetworkStatsService.java       |   7 +
+ .../com/android/server/net/QtaguidStats.java  | 216 ++++++++++++++++++
+ .../src/com/android/server/BpfNetMaps.java    | 101 ++++++--
+ .../com/android/server/InMemoryBpfMap.java    | 111 +++++++++
+ .../com/android/net/module/util/BpfDump.java  |   4 +
+ 6 files changed, 430 insertions(+), 16 deletions(-)
+ create mode 100644 service-t/src/com/android/server/net/QtaguidStats.java
+ create mode 100644 service/src/com/android/server/InMemoryBpfMap.java
+
+diff --git a/service-t/src/com/android/server/net/NetworkStatsFactory.java b/service-t/src/com/android/server/net/NetworkStatsFactory.java
+index 3156b487f3..38c1d76c66 100644
+--- a/service-t/src/com/android/server/net/NetworkStatsFactory.java
++++ b/service-t/src/com/android/server/net/NetworkStatsFactory.java
+@@ -109,6 +109,10 @@ public class NetworkStatsFactory {
+          */
+         @NonNull
+         public NetworkStats getNetworkStatsDetail() throws IOException {
++            if (QtaguidStats.isAvailable()) {
++                // No BPF: the kernel's xt_qtaguid counts the traffic.
++                return QtaguidStats.readDetailDelta();
++            }
+             final NetworkStats stats = new NetworkStats(SystemClock.elapsedRealtime(), 0);
+             final int ret = nativeReadNetworkStatsDetail(stats);
+             if (ret != 0) {
+@@ -123,6 +127,9 @@ public class NetworkStatsFactory {
+          */
+         @NonNull
+         public NetworkStats getNetworkStatsDev() throws IOException {
++            if (QtaguidStats.isAvailable()) {
++                return QtaguidStats.readIfaceSummary();
++            }
+             final NetworkStats stats = new NetworkStats(SystemClock.elapsedRealtime(), 6);
+             final int ret = nativeReadNetworkStatsDev(stats);
+             if (ret != 0) {
+diff --git a/service-t/src/com/android/server/net/NetworkStatsService.java b/service-t/src/com/android/server/net/NetworkStatsService.java
+index 49350247a1..830ae0b071 100644
+--- a/service-t/src/com/android/server/net/NetworkStatsService.java
++++ b/service-t/src/com/android/server/net/NetworkStatsService.java
+@@ -1029,6 +1029,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+          */
+         @Nullable
+         public NetworkStats.Entry nativeGetTotalStat() {
++            if (QtaguidStats.isAvailable()) return QtaguidStats.getTotal();
+             return NetworkStatsService.nativeGetTotalStat();
+         }
+ 
+@@ -1041,6 +1042,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+          */
+         @Nullable
+         public NetworkStats.Entry nativeGetIfaceStat(String iface) {
++            if (QtaguidStats.isAvailable()) return QtaguidStats.getIface(iface);
+             return NetworkStatsService.nativeGetIfaceStat(iface);
+         }
+ 
+@@ -1053,6 +1055,7 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+          */
+         @Nullable
+         public NetworkStats.Entry nativeGetUidStat(int uid) {
++            if (QtaguidStats.isAvailable()) return QtaguidStats.getUid(uid);
+             return NetworkStatsService.nativeGetUidStat(uid);
+         }
+     }
+@@ -2055,6 +2058,10 @@ public class NetworkStatsService extends INetworkStatsService.Stub {
+ 
+     private void setKernelCounterSet(int uid, int set) {
+         if (mUidCounterSetMap == null) {
++            if (QtaguidStats.isAvailable()) {
++                QtaguidStats.setCounterSet(uid, set);
++                return;
++            }
+             Log.wtf(TAG, "Fail to set UidCounterSet: Null bpf map");
+             return;
+         }
+diff --git a/service-t/src/com/android/server/net/QtaguidStats.java b/service-t/src/com/android/server/net/QtaguidStats.java
+new file mode 100644
+index 0000000000..59ec1cf1f6
+--- /dev/null
++++ b/service-t/src/com/android/server/net/QtaguidStats.java
+@@ -0,0 +1,216 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.net;
++
++import static android.net.NetworkStats.DEFAULT_NETWORK_NO;
++import static android.net.NetworkStats.METERED_NO;
++import static android.net.NetworkStats.ROAMING_NO;
++import static android.net.NetworkStats.SET_DEFAULT;
++import static android.net.NetworkStats.TAG_NONE;
++import static android.net.NetworkStats.UID_ALL;
++
++import android.annotation.Nullable;
++import android.net.NetworkStats;
++import android.os.SystemClock;
++import android.util.Log;
++
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.FileReader;
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * Traffic statistics from the kernel's xt_qtaguid, for kernels without eBPF. netd adds the
++ * qtaguid accounting rules there; the counters grow from boot like those of Android 9.
++ */
++final class QtaguidStats {
++    private static final String TAG = "QtaguidStats";
++    private static final String STATS = "/proc/net/xt_qtaguid/stats";
++    private static final String IFACE_STAT_FMT = "/proc/net/xt_qtaguid/iface_stat_fmt";
++    private static final String CTRL = "/proc/net/xt_qtaguid/ctrl";
++    private static final String BPF_STATS_MAP = "/sys/fs/bpf/netd_shared/map_netd_stats_map_A";
++
++    // Used instead of the BPF stats when the kernel has qtaguid and netd has no BPF maps.
++    private static final boolean AVAILABLE =
++            new File(STATS).exists() && !new File(BPF_STATS_MAP).exists();
++
++    /** Counters of the last detail read, to turn the totals into increments. */
++    private static final Map<String, long[]> sLastDetail = new HashMap<>();
++
++    private QtaguidStats() {}
++
++    static boolean isAvailable() {
++        return AVAILABLE;
++    }
++
++    private static final class Row {
++        String iface;
++        int uid;
++        int set;
++        int tag;
++        long rxBytes;
++        long rxPackets;
++        long txBytes;
++        long txPackets;
++    }
++
++    // idx iface acct_tag_hex uid_tag_int cnt_set rx_bytes rx_packets tx_bytes tx_packets ...
++    private static List<Row> readStats() throws IOException {
++        final List<Row> rows = new ArrayList<>();
++        try (BufferedReader in = new BufferedReader(new FileReader(STATS))) {
++            in.readLine();  // header
++            String line;
++            while ((line = in.readLine()) != null) {
++                final String[] f = line.trim().split("\\s+");
++                if (f.length < 9) continue;
++                try {
++                    final Row r = new Row();
++                    r.iface = f[1];
++                    // The upper 32 bits of the accounting tag are the socket tag.
++                    r.tag = (int) (Long.parseUnsignedLong(f[2].substring(2), 16) >>> 32);
++                    r.uid = (int) Long.parseLong(f[3]);
++                    r.set = Integer.parseInt(f[4]);
++                    r.rxBytes = Long.parseLong(f[5]);
++                    r.rxPackets = Long.parseLong(f[6]);
++                    r.txBytes = Long.parseLong(f[7]);
++                    r.txPackets = Long.parseLong(f[8]);
++                    rows.add(r);
++                } catch (NumberFormatException | StringIndexOutOfBoundsException e) {
++                    Log.w(TAG, "Bad line in " + STATS + ": " + line);
++                }
++            }
++        }
++        return rows;
++    }
++
++    /**
++     * Returns the traffic per UID since the last call, like the BPF stats map that is cleared
++     * after every read.
++     */
++    static synchronized NetworkStats readDetailDelta() throws IOException {
++        final List<Row> rows = readStats();
++        final NetworkStats stats = new NetworkStats(SystemClock.elapsedRealtime(), rows.size());
++        for (final Row r : rows) {
++            final String key = r.iface + ' ' + r.uid + ' ' + r.set + ' ' + r.tag;
++            final long[] cur = {r.rxBytes, r.rxPackets, r.txBytes, r.txPackets};
++            final long[] last = sLastDetail.put(key, cur);
++            final long[] delta = cur.clone();
++            if (last != null && cur[0] >= last[0] && cur[1] >= last[1]
++                    && cur[2] >= last[2] && cur[3] >= last[3]) {
++                for (int i = 0; i < 4; i++) delta[i] -= last[i];
++            }
++            if (delta[0] == 0 && delta[1] == 0 && delta[2] == 0 && delta[3] == 0) continue;
++            stats.insertEntry(new NetworkStats.Entry(r.iface, r.uid, r.set, r.tag, METERED_NO,
++                    ROAMING_NO, DEFAULT_NETWORK_NO, delta[0], delta[1], delta[2], delta[3], 0L));
++        }
++        return stats;
++    }
++
++    // ifname total_skb_rx_bytes total_skb_rx_packets total_skb_tx_bytes total_skb_tx_packets ...
++    /** Returns the traffic per interface since boot. */
++    static NetworkStats readIfaceSummary() throws IOException {
++        final NetworkStats stats = new NetworkStats(SystemClock.elapsedRealtime(), 6);
++        try (BufferedReader in = new BufferedReader(new FileReader(IFACE_STAT_FMT))) {
++            in.readLine();  // header
++            String line;
++            while ((line = in.readLine()) != null) {
++                final String[] f = line.trim().split("\\s+");
++                if (f.length < 5) continue;
++                try {
++                    stats.insertEntry(new NetworkStats.Entry(f[0], UID_ALL, SET_DEFAULT, TAG_NONE,
++                            METERED_NO, ROAMING_NO, DEFAULT_NETWORK_NO, Long.parseLong(f[1]),
++                            Long.parseLong(f[2]), Long.parseLong(f[3]), Long.parseLong(f[4]),
++                            0L));
++                } catch (NumberFormatException e) {
++                    Log.w(TAG, "Bad line in " + IFACE_STAT_FMT + ": " + line);
++                }
++            }
++        }
++        return stats;
++    }
++
++    /** Counts the further traffic of |uid| in counter set |set| (foreground or default). */
++    static void setCounterSet(int uid, int set) {
++        try (FileOutputStream out = new FileOutputStream(CTRL)) {
++            out.write(("s " + set + " " + uid).getBytes());
++        } catch (IOException e) {
++            Log.w(TAG, "Cannot set counter set " + set + " for uid " + uid + ": " + e);
++        }
++    }
++
++    private static NetworkStats.Entry entry(String iface, int uid, long[] v) {
++        return new NetworkStats.Entry(iface, uid, SET_DEFAULT, TAG_NONE, METERED_NO, ROAMING_NO,
++                DEFAULT_NETWORK_NO, v[0], v[1], v[2], v[3], 0L);
++    }
++
++    /** Traffic of all interfaces but loopback since boot, or null. */
++    @Nullable
++    static NetworkStats.Entry getTotal() {
++        return getIface(null);
++    }
++
++    /** Traffic of |iface| (all but loopback if null) since boot, or null. */
++    @Nullable
++    static NetworkStats.Entry getIface(@Nullable String iface) {
++        if (!AVAILABLE) return null;
++        try {
++            final NetworkStats stats = readIfaceSummary();
++            final long[] sum = new long[4];
++            boolean found = false;
++            for (int i = 0; i < stats.size(); i++) {
++                final NetworkStats.Entry e = stats.getValues(i, null);
++                if (iface == null ? "lo".equals(e.getIface()) : !iface.equals(e.getIface())) {
++                    continue;
++                }
++                found = true;
++                sum[0] += e.getRxBytes();
++                sum[1] += e.getRxPackets();
++                sum[2] += e.getTxBytes();
++                sum[3] += e.getTxPackets();
++            }
++            return (found || iface == null) ? entry(iface, UID_ALL, sum) : null;
++        } catch (IOException e) {
++            Log.w(TAG, "Cannot read " + IFACE_STAT_FMT + ": " + e);
++            return null;
++        }
++    }
++
++    /** Traffic of |uid| over all interfaces since boot, or null. */
++    @Nullable
++    static NetworkStats.Entry getUid(int uid) {
++        if (!AVAILABLE) return null;
++        try {
++            final long[] sum = new long[4];
++            for (final Row r : readStats()) {
++                if (r.uid != uid || r.tag != TAG_NONE) continue;
++                sum[0] += r.rxBytes;
++                sum[1] += r.rxPackets;
++                sum[2] += r.txBytes;
++                sum[3] += r.txPackets;
++            }
++            return entry(null, uid, sum);
++        } catch (IOException e) {
++            Log.w(TAG, "Cannot read " + STATS + ": " + e);
++            return null;
++        }
++    }
++}
+diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
+index 5967ed43f9..17a91ed9ea 100644
+--- a/service/src/com/android/server/BpfNetMaps.java
++++ b/service/src/com/android/server/BpfNetMaps.java
+@@ -46,6 +46,15 @@ import static android.net.BpfNetMapsUtils.isFirewallAllowList;
+ import static android.net.BpfNetMapsUtils.matchToString;
+ import static android.net.ConnectivityManager.BLOCKED_METERED_REASON_MASK;
+ import static android.net.ConnectivityManager.BLOCKED_REASON_NONE;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_BACKGROUND;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_DOZABLE;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_LOW_POWER_STANDBY;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_2;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_3;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_POWERSAVE;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_RESTRICTED;
++import static android.net.ConnectivityManager.FIREWALL_CHAIN_STANDBY;
+ import static android.net.ConnectivityManager.FIREWALL_RULE_ALLOW;
+ import static android.net.ConnectivityManager.FIREWALL_RULE_DENY;
+ import static android.permission.flags.Flags.accessLocalNetworkPermissionEnabled;
+@@ -114,6 +123,7 @@ import android.util.ArraySet;
+ import android.util.IndentingPrintWriter;
+ import android.util.Log;
+ import android.util.Pair;
++import android.util.SparseArray;
+ import android.util.SparseIntArray;
+ import android.util.StatsEvent;
+ 
+@@ -175,6 +185,9 @@ public class BpfNetMaps {
+     // Use legacy netd for releases before T.
+     private static boolean sInitialized = false;
+     private static final boolean hasBpf = false;
++    // True when the kernel has no eBPF: the firewall maps below are then kept in memory
++    // (InMemoryBpfMap) and netd enforces the firewall chains with iptables.
++    private static boolean sNoBpf = false;
+ 
+     // Lock for sConfigurationMap entry for UID_RULES_CONFIGURATION_KEY.
+     // This entry is not accessed by others.
+@@ -646,7 +659,23 @@ public class BpfNetMaps {
+             sConfigurationMap = getConfigurationMap();
+         }
+ 
+-        if (sConfigurationMap == null) return;
++        if (sConfigurationMap == null) {
++            sNoBpf = true;
++            sConfigurationMap = new InMemoryBpfMap<>();
++            sUidOwnerMap = new InMemoryBpfMap<>();
++            sDataSaverEnabledMap = new InMemoryBpfMap<>();
++            try {
++                sConfigurationMap.updateEntry(UID_RULES_CONFIGURATION_KEY,
++                        new U32(UID_RULES_DEFAULT_CONFIGURATION));
++                sConfigurationMap.updateEntry(CURRENT_STATS_MAP_CONFIGURATION_KEY,
++                        new U32(STATS_SELECT_MAP_A));
++                sDataSaverEnabledMap.updateEntry(DATA_SAVER_ENABLED_KEY,
++                        new U8(DATA_SAVER_DISABLED));
++            } catch (ErrnoException e) {
++                throw new IllegalStateException("Failed to initialize in-memory maps", e);
++            }
++            return;
++        }
+ 
+         try {
+             sConfigurationMap.updateEntry(UID_RULES_CONFIGURATION_KEY,
+@@ -1102,6 +1131,35 @@ public class BpfNetMaps {
+         addRule(uid, match, 0 /* iif */, caller);
+     }
+ 
++    /**
++     * Without eBPF the firewall child chains are emulated with iptables chains in netd, which
++     * names them after the chain.
++     */
++    private static final SparseArray<String> LEGACY_FIREWALL_CHAIN_NAMES = new SparseArray<>();
++    static {
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_DOZABLE, "fw_dozable");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_STANDBY, "fw_standby");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_POWERSAVE, "fw_powersave");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_RESTRICTED, "fw_restricted");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_LOW_POWER_STANDBY, "fw_low_power_standby");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_BACKGROUND, "fw_background");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_OEM_DENY_1, "fw_oem_deny_1");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_OEM_DENY_2, "fw_oem_deny_2");
++        LEGACY_FIREWALL_CHAIN_NAMES.put(FIREWALL_CHAIN_OEM_DENY_3, "fw_oem_deny_3");
++    }
++
++    private interface NetdFirewallCall {
++        void run() throws RemoteException;
++    }
++
++    private static void legacyFirewall(final String caller, final NetdFirewallCall call) {
++        try {
++            call.run();
++        } catch (RemoteException | ServiceSpecificException e) {
++            Log.e(TAG, caller + " via netd failed: " + e);
++        }
++    }
++
+     /**
+      * Set target firewall child chain
+      *
+@@ -1115,9 +1173,11 @@ public class BpfNetMaps {
+     public void setChildChain(final int childChain, final boolean enable) {
+         throwIfPreT("setChildChain is not available on pre-T devices");
+ 
+-        if (sConfigurationMap == null) return;
+-
+         final long match = getMatchByFirewallChain(childChain);
++        if (sNoBpf) {
++            legacyFirewall("setChildChain",
++                    () -> mNetd.firewallEnableChildChain(childChain, enable));
++        }
+         try {
+             synchronized (sUidRulesConfigBpfMapLock) {
+                 final U32 config = sConfigurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
+@@ -1168,8 +1228,6 @@ public class BpfNetMaps {
+     public void replaceUidChain(final int chain, final int[] uids) {
+         throwIfPreT("replaceUidChain is not available on pre-T devices");
+ 
+-        if (sUidOwnerMap == null) return;
+-
+         final long match;
+         try {
+             match = getMatchByFirewallChain(chain);
+@@ -1178,6 +1236,13 @@ public class BpfNetMaps {
+             // ConnectivityManager#replaceFirewallChain API
+             throw new IllegalArgumentException("Invalid firewall chain: " + chain);
+         }
++        if (sNoBpf) {
++            final String name = LEGACY_FIREWALL_CHAIN_NAMES.get(chain);
++            if (name != null) {
++                legacyFirewall("replaceUidChain", () -> mNetd.firewallReplaceUidChain(
++                        name, isFirewallAllowList(chain), uids));
++            }
++        }
+         final Set<Integer> uidSet = asSet(uids);
+         final Set<Integer> uidSetToRemoveRule = new ArraySet<>();
+         try {
+@@ -1219,6 +1284,10 @@ public class BpfNetMaps {
+         throwIfPreT("setUidRule is not available on pre-T devices");
+ 
+         final long match = getMatchByFirewallChain(childChain);
++        if (sNoBpf) {
++            legacyFirewall("setUidRule",
++                    () -> mNetd.firewallSetUidRule(childChain, uid, firewallRule));
++        }
+         final boolean isAllowList = isFirewallAllowList(childChain);
+         final boolean add = (firewallRule == FIREWALL_RULE_ALLOW && isAllowList)
+                 || (firewallRule == FIREWALL_RULE_DENY && !isAllowList);
+@@ -1407,7 +1476,7 @@ public class BpfNetMaps {
+     public void swapActiveStatsMap() {
+         throwIfPreT("swapActiveStatsMap is not available on pre-T devices");
+ 
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+ 
+         try {
+             synchronized (sCurrentStatsMapConfigLock) {
+@@ -1847,7 +1916,7 @@ public class BpfNetMaps {
+     public void removeLocalNetAccess(final int lpmBitlen, @Nullable final String iface,
+             final InetAddress address, final int protocol, final int remotePort) {
+         throwIfPre25Q2("removeLocalNetAccess is not available on pre-B devices");
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         final int ifIndex;
+         if (iface == null) {
+             ifIndex = 0;
+@@ -1888,7 +1957,7 @@ public class BpfNetMaps {
+     public boolean getLocalNetAccess(final int lpmBitlen, @Nullable final String iface,
+             final InetAddress address, final int protocol, final int remotePort) {
+         throwIfPre25Q2("getLocalNetAccess is not available on pre-B devices");
+-        if (sConfigurationMap == null) return true;
++        if (sNoBpf) return true;
+         final int ifIndex;
+         if (iface == null) {
+             ifIndex = 0;
+@@ -1953,7 +2022,7 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.CUR_DEVELOPMENT)
+     public void addUidToLocalNetBlockMap(final int uid) {
+         throwIfPre25Q2("addUidToLocalNetBlockMap is not available on pre-B devices");
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         try {
+             sLocalNetBlockedUidMap.updateEntry(new U32(uid), new Bool(true));
+         } catch (ErrnoException e) {
+@@ -1968,7 +2037,7 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.CUR_DEVELOPMENT)
+     public boolean isUidBlockedFromUsingLocalNetwork(final int uid) {
+         throwIfPre25Q2("isUidBlockedFromUsingLocalNetwork is not available on pre-B devices");
+-        if (sConfigurationMap == null) return false;
++        if (sNoBpf) return false;
+         try {
+             final Bool value = sLocalNetBlockedUidMap.getValue(new U32(uid));
+             return value == null ? false : value.val;
+@@ -1986,7 +2055,7 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.CUR_DEVELOPMENT)
+     public void removeUidFromLocalNetBlockMap(final int uid) {
+         throwIfPre25Q2("removeUidFromLocalNetBlockMap is not available on pre-B devices");
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         try {
+             sLocalNetBlockedUidMap.deleteEntry(new U32(uid));
+         } catch (ErrnoException e) {
+@@ -2021,7 +2090,7 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+     public void removeLocalNetUidAccess(final int uid, @NonNull final String iface) {
+         throwIfPre25Q2("removeLocalNetUidAccess is not available on pre-B devices");
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         final int ifIndex = mInterfaceTracker.getInterfaceIndex(iface);
+         if (ifIndex == 0) {
+             Log.e(TAG, "Failed to get if index, skip removeLocalNetUidAccess for uid: " + uid
+@@ -2064,7 +2133,7 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+     public void removeLocalNetHostAllowlistForInterface(final int ifIndex) {
+         throwIfPre25Q2("removeLocalNetHostAllowlistForInterface is not available on pre-B devices");
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         synchronized (sLocalNetAccessLock) {
+             incrementLnpGenerationId(true);
+             try {
+@@ -2402,7 +2471,7 @@ public class BpfNetMaps {
+         // sLocalNetCacheGenerationIdMap (like every other local-net-access map) is never
+         // initialized when there's no BPF support (see initBpfMaps's early
+         // "if (sConfigurationMap == null) return;"), so skip the bump rather than NPE.
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         if (expectEven != ((sLnpGenerationID & 1) == 0)) {
+             throw new IllegalStateException(
+                     "Parity error in the local net cache generation ID. This should never happen.");
+@@ -2417,7 +2486,7 @@ public class BpfNetMaps {
+ 
+     @GuardedBy("sLocalNetAccessLock")
+     private void updateLocalNetAccessMap(final LocalNetAccessKey key, final boolean isAllowed) {
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         int eventType =
+                 CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_LNP_TRIE_NET_OK;
+         try {
+@@ -2439,7 +2508,7 @@ public class BpfNetMaps {
+     @GuardedBy("sLocalNetAccessLock")
+     private void updateLocalNetUidHostAllowlistMap(final LocalNetUidHostAllowlistKey key,
+             final boolean isAllowed) {
+-        if (sConfigurationMap == null) return;
++        if (sNoBpf) return;
+         int eventType =
+                 CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_LNP_TRIE_HOST_OK;
+         try {
+diff --git a/service/src/com/android/server/InMemoryBpfMap.java b/service/src/com/android/server/InMemoryBpfMap.java
+new file mode 100644
+index 0000000000..42f27d5d8a
+--- /dev/null
++++ b/service/src/com/android/server/InMemoryBpfMap.java
+@@ -0,0 +1,111 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server;
++
++import android.annotation.NonNull;
++import android.system.ErrnoException;
++
++import com.android.net.module.util.IBpfMap;
++import com.android.net.module.util.Struct;
++
++import java.util.Iterator;
++import java.util.Map;
++import java.util.NoSuchElementException;
++import java.util.Objects;
++import java.util.concurrent.ConcurrentHashMap;
++
++/**
++ * An {@link IBpfMap} kept in memory, for kernels without eBPF. BpfNetMaps keeps its firewall
++ * state in these so that blocked reasons and rule queries work as with the kernel maps, while
++ * netd enforces the rules with iptables.
++ */
++public class InMemoryBpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V> {
++    private final ConcurrentHashMap<K, V> mMap = new ConcurrentHashMap<>();
++
++    @Override
++    public void forEach(ThrowingBiConsumer<K, V> action) throws ErrnoException {
++        for (Map.Entry<K, V> entry : mMap.entrySet()) {
++            action.accept(entry.getKey(), entry.getValue());
++        }
++    }
++
++    @Override
++    public void updateEntry(K key, V value) throws ErrnoException {
++        mMap.put(key, value);
++    }
++
++    @Override
++    public void insertEntry(K key, V value) throws ErrnoException, IllegalStateException {
++        if (mMap.putIfAbsent(key, value) != null) {
++            throw new IllegalStateException(key + " already exist");
++        }
++    }
++
++    @Override
++    public void replaceEntry(K key, V value) throws ErrnoException, NoSuchElementException {
++        if (mMap.replace(key, value) == null) throw new NoSuchElementException();
++    }
++
++    @Override
++    public boolean insertOrReplaceEntry(K key, V value) throws ErrnoException {
++        return mMap.put(key, value) == null;
++    }
++
++    @Override
++    public boolean deleteEntry(K key) throws ErrnoException {
++        return mMap.remove(key) != null;
++    }
++
++    @Override
++    public boolean isEmpty() throws ErrnoException {
++        return mMap.isEmpty();
++    }
++
++    @Override
++    public K getNextKey(@NonNull K key) {
++        final Iterator<K> it = mMap.keySet().iterator();
++        while (it.hasNext()) {
++            if (Objects.equals(it.next(), key)) {
++                return it.hasNext() ? it.next() : null;
++            }
++        }
++        return null;
++    }
++
++    @Override
++    public K getFirstKey() {
++        for (K key : mMap.keySet()) {
++            return key;
++        }
++        return null;
++    }
++
++    @Override
++    public boolean containsKey(@NonNull K key) throws ErrnoException {
++        return mMap.containsKey(key);
++    }
++
++    @Override
++    public V getValue(@NonNull K key) throws ErrnoException {
++        return mMap.get(key);
++    }
++
++    @Override
++    public void clear() throws ErrnoException {
++        mMap.clear();
++    }
++}
+diff --git a/staticlibs/device/com/android/net/module/util/BpfDump.java b/staticlibs/device/com/android/net/module/util/BpfDump.java
+index d79f52e016..e62465ed5c 100644
+--- a/staticlibs/device/com/android/net/module/util/BpfDump.java
++++ b/staticlibs/device/com/android/net/module/util/BpfDump.java
+@@ -115,6 +115,10 @@ public class BpfDump {
+     public static <K extends Struct, V extends Struct> void dumpMap(IBpfMap<K, V> map,
+             PrintWriter pw, String mapName, String header, BiFunction<K, V, String> entryToString) {
+         pw.println(mapName + ":");
++        if (map == null) {
++            pw.println("  (not available)");
++            return;
++        }
+         if (!header.isEmpty()) {
+             pw.println("  " + header);
+         }
+-- 
+2.51.0
+

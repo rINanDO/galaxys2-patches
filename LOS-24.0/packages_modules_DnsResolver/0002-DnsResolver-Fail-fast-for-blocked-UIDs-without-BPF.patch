@@ -1,0 +1,111 @@
+From 329c9fafab9c3d94b62e7e4d3642c5010c0caac0 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Fri, 4 Dec 2026 22:00:32 +0100
+Subject: [PATCH] DnsResolver: Fail fast for blocked UIDs without BPF
+
+The blocked UID check reads the BPF maps; without them it got EUNATCH,
+logged it for every query and let the lookup go out. When the helper
+reports the maps missing, ask netd through the new optional
+is_uid_blocked callback instead, which answers from netd's iptables
+firewall chains, so lookups of blocked apps fail at once as with BPF.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Id2175f47773b373241503c4d73acc3ff30a0428e
+---
+ DnsProxyListener.cpp         | 14 +++++++++++++-
+ DnsResolver.cpp              |  2 ++
+ include/netd_resolv/resolv.h |  4 ++++
+ 3 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/DnsProxyListener.cpp b/DnsProxyListener.cpp
+index e8bceda2..6e02d740 100644
+--- a/DnsProxyListener.cpp
++++ b/DnsProxyListener.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <arpa/inet.h>
+ #include <dirent.h>
++#include <errno.h>
+ #include <dlfcn.h>
+ #include <linux/if.h>
+ #include <math.h>
+@@ -32,6 +33,7 @@
+ #define LOG_TAG "resolv"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <vector>
+ 
+ #include <android-base/parseint.h>
+@@ -685,6 +687,10 @@ std::string makeThreadName(unsigned netId, uint32_t uid) {
+ extern "C" int ADnsHelper_init();
+ extern "C" int ADnsHelper_isUidNetworkingBlocked(uid_t, bool);
+ 
++// Cleared when the BPF maps turn out to be missing (no BPF in the kernel); netd then answers
++// through its is_uid_blocked callback, as it enforces the firewall chains with iptables.
++std::atomic<bool> gDnsHelperAvailable = true;
++
+ bool isUidNetworkingBlocked(uid_t uid, unsigned netId) {
+     static const bool hasBPF = isAtLeastT();  // Related BPF maps were only mainlined from T.
+     if (!hasBPF) return false;
+@@ -696,7 +702,12 @@ bool isUidNetworkingBlocked(uid_t uid, unsigned netId) {
+     // Feature flag that can disable the feature.
+     if (!Experiments::getInstance()->getFlag("fail_fast_on_uid_network_blocking", 1)) return false;
+ 
+-    return ADnsHelper_isUidNetworkingBlocked(uid, resolv_is_metered_network(netId)) == 1;
++    if (gDnsHelperAvailable) {
++        const int ret = ADnsHelper_isUidNetworkingBlocked(uid, resolv_is_metered_network(netId));
++        if (ret != -EUNATCH) return ret == 1;
++        gDnsHelperAvailable = false;
++    }
++    return gResNetdCallbacks.is_uid_blocked != nullptr && gResNetdCallbacks.is_uid_blocked(uid);
+ }
+ 
+ }  // namespace
+@@ -719,6 +730,7 @@ DnsProxyListener::DnsProxyListener() : FrameworkListener(SOCKET_NAME) {
+ 
+     if (const int ret = ADnsHelper_init(); ret) {
+         LOG(ERROR) << __func__ << ": ADnsHelper_init failed " << strerror(-ret);
++        gDnsHelperAvailable = false;
+     }
+ }
+ 
+diff --git a/DnsResolver.cpp b/DnsResolver.cpp
+index 9f7dbcc3..be3352d7 100644
+--- a/DnsResolver.cpp
++++ b/DnsResolver.cpp
+@@ -43,6 +43,8 @@ bool resolv_init(const ResolverNetdCallbacks* callbacks) {
+     gResNetdCallbacks.tagSocket = callbacks->tagSocket;
+     gResNetdCallbacks.evaluate_domain_name = callbacks->evaluate_domain_name;
+     // if any more fields are added they will need to be copied within api checks
++    // Only this device's netd, built from the same source, passes is_uid_blocked.
++    gResNetdCallbacks.is_uid_blocked = callbacks->is_uid_blocked;
+     android::net::gDnsResolv = android::net::DnsResolver::getInstance();
+     return android::net::gDnsResolv->start();
+ }
+diff --git a/include/netd_resolv/resolv.h b/include/netd_resolv/resolv.h
+index 1772d175..f16e28c2 100644
+--- a/include/netd_resolv/resolv.h
++++ b/include/netd_resolv/resolv.h
+@@ -129,6 +129,8 @@ typedef int (*tagSocketCallback)(int sockFd, uint32_t tag, uid_t uid, pid_t pid)
+ typedef bool (*evaluate_domain_name_callback)(
+     const android_net_context &netcontext, const char *host);
+ 
++typedef bool (*is_uid_blocked_callback)(uid_t uid);
++
+ /*
+  * Some functions needed by the resolver (e.g. checkCallingPermission()) live in
+  * libraries with no ABI stability guarantees, such as libbinder.so.
+@@ -144,6 +146,8 @@ struct ResolverNetdCallbacks {
+     tagSocketCallback tagSocket;
+     evaluate_domain_name_callback evaluate_domain_name;
+     // any future additions go below here, but can only be read with appropriate api checks
++    // Whether the firewall blocks |uid|, for netd builds that enforce it without BPF. May be null.
++    is_uid_blocked_callback is_uid_blocked;
+ };
+ 
+ #define TAG_SYSTEM_DNS 0xFFFFFF82
+-- 
+2.51.0
+

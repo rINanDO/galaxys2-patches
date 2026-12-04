@@ -1,0 +1,367 @@
+From 52dfc4fee93594818051c2745c01af5396caa494 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Fri, 4 Dec 2026 22:00:32 +0100
+Subject: [PATCH] netd: Firewall chains and traffic accounting without BPF
+
+On kernels without eBPF the UID firewall chains (dozable, standby,
+background, restricted, ...) and the traffic accounting did nothing.
+
+- Build the child chains as iptables chains again, as on Android 12,
+  with an <name>_in chain for incoming packets that only drops packets
+  of a socket of a blocked UID, so ICMP replies and errors still arrive.
+  firewallEnableChildChain, firewallSetUidRule and
+  firewallReplaceUidChain manage them.
+- Give the DNS resolver an is_uid_blocked callback that answers from
+  these chains.
+- Without the xt_bpf programs, load the xt_qtaguid tracking rules
+  instead, so qtaguid counts the traffic per UID and per interface.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I81d11a61e6bddcc1a81c3d321784f3bb9941eb1c
+---
+ server/BandwidthController.cpp |  40 +++++++++
+ server/FirewallController.cpp  | 153 ++++++++++++++++++++++++++++++++-
+ server/FirewallController.h    |  14 ++-
+ server/NetdNativeService.cpp   |  27 ++++--
+ server/main.cpp                |   5 ++
+ 5 files changed, 230 insertions(+), 9 deletions(-)
+
+diff --git a/server/BandwidthController.cpp b/server/BandwidthController.cpp
+index 8a967387..05271fbd 100644
+--- a/server/BandwidthController.cpp
++++ b/server/BandwidthController.cpp
+@@ -36,6 +36,7 @@
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
++#include <unistd.h>
+ 
+ #include <linux/netlink.h>
+ #include <linux/rtnetlink.h>
+@@ -200,7 +201,46 @@ static const uint32_t uidBillingMask = Fwmark::getUidBillingMask();
+  * See go/ipsec-data-accounting for more information.
+  */
+ 
++// Without eBPF there are no xt_bpf programs to count traffic. The kernel's xt_qtaguid counts
++// it instead, as before Android 10: an owner match without a uid accounts each packet once, per
++// UID in INPUT/OUTPUT and per interface in raw PREROUTING and mangle POSTROUTING.
++std::vector<std::string> getQtaguidAccountingCommands() {
++    // clang-format off
++    return {
++            "*filter",
++            "-A bw_INPUT -j bw_global_alert",
++            "-A bw_INPUT -p esp -j RETURN",
++            StringPrintf("-A bw_INPUT -m mark --mark 0x%x/0x%x -j RETURN", uidBillingMask,
++                         uidBillingMask),
++            "-A bw_INPUT -m owner --socket-exists",
++            StringPrintf("-A bw_INPUT -j MARK --or-mark 0x%x", uidBillingMask),
++            "-A bw_OUTPUT -j bw_global_alert",
++            "-A bw_OUTPUT -m owner --socket-exists",
++            "-A bw_costly_shared -j bw_penalty_box",
++            "-A bw_penalty_box -j bw_happy_box",
++            "-A bw_happy_box -j bw_data_saver",
++            "-A bw_data_saver -j RETURN",
++            "COMMIT",
++
++            "*raw",
++            StringPrintf("-A bw_raw_PREROUTING -m mark --mark 0x%x -j DROP", CLAT_MARK),
++            ("-A bw_raw_PREROUTING -i " IPSEC_IFACE_PREFIX "+ -j RETURN"),
++            "-A bw_raw_PREROUTING -m policy --pol ipsec --dir in -j RETURN",
++            "-A bw_raw_PREROUTING -m owner --socket-exists",
++            "COMMIT",
++
++            "*mangle",
++            ("-A bw_mangle_POSTROUTING -o " IPSEC_IFACE_PREFIX "+ -j RETURN"),
++            "-A bw_mangle_POSTROUTING -m policy --pol ipsec --dir out -j RETURN",
++            StringPrintf("-A bw_mangle_POSTROUTING -j MARK --set-mark 0x0/0x%x", uidBillingMask),
++            "-A bw_mangle_POSTROUTING -m owner --socket-exists",
++            COMMIT_AND_CLOSE};
++    // clang-format on
++}
++
+ std::vector<std::string> getBasicAccountingCommands() {
++    if (access(XT_BPF_INGRESS_PROG_PATH, F_OK) != 0) return getQtaguidAccountingCommands();
++
+     // clang-format off
+     std::vector<std::string> ipt_basic_accounting_commands = {
+             "*filter",
+diff --git a/server/FirewallController.cpp b/server/FirewallController.cpp
+index c5b025a7..b77d545c 100644
+--- a/server/FirewallController.cpp
++++ b/server/FirewallController.cpp
+@@ -68,8 +68,159 @@ FirewallController::FirewallController(void) {
+     mIfaceRules = {};
+ }
+ 
++namespace {
++
++struct ChildChainInfo {
++    int id;
++    const char* name;
++    bool isAllowlist;
++};
++
++// Same numbering as ConnectivityManager.FIREWALL_CHAIN_*. The metered chains are not emulated.
++constexpr ChildChainInfo CHILD_CHAINS[] = {
++        {1, "fw_dozable", true},
++        {2, "fw_standby", false},
++        {3, "fw_powersave", true},
++        {4, "fw_restricted", true},
++        {5, "fw_low_power_standby", true},
++        {6, "fw_background", true},
++        {7, "fw_oem_deny_1", false},
++        {8, "fw_oem_deny_2", false},
++        {9, "fw_oem_deny_3", false},
++};
++
++const ChildChainInfo* findChildChain(int id) {
++    for (const auto& info : CHILD_CHAINS) {
++        if (info.id == id) return &info;
++    }
++    return nullptr;
++}
++
++const ChildChainInfo* findChildChain(const std::string& name) {
++    for (const auto& info : CHILD_CHAINS) {
++        if (name == info.name) return &info;
++    }
++    return nullptr;
++}
++
++}  // namespace
++
+ int FirewallController::setupIptablesHooks(void) {
+-    return flushRules();
++    int res = flushRules();
++    mEnabledChildChains.clear();
++    mChildChainUids.clear();
++    for (const auto& info : CHILD_CHAINS) {
++        res |= writeChildChain(info.id);
++    }
++    return res;
++}
++
++// Each child chain is a pair: <name> is jumped to from fw_OUTPUT and <name>_in from fw_INPUT.
++// Like the BPF firewall, incoming packets are only dropped when they belong to a socket of a
++// blocked UID; packets without a socket (ICMP replies and errors, ...) are not touched.
++int FirewallController::writeChildChain(int chain) {
++    const ChildChainInfo* info = findChildChain(chain);
++    if (info == nullptr) return -EINVAL;
++    const std::set<int32_t>& uids = mChildChainUids[chain];
++    const std::string out = info->name;
++    const std::string in = out + "_in";
++    const char* uidTarget = info->isAllowlist ? "RETURN" : "DROP";
++
++    int res = 0;
++    for (const IptablesTarget target : {V4, V6}) {
++        std::string commands =
++                StringPrintf("*filter\n:%s -\n:%s -\n", out.c_str(), in.c_str());
++        if (info->isAllowlist) {
++            // Keep loopback, TCP resets (so connections of blocked apps close cleanly),
++            // the ICMPv6 needed for IPv6 to work, packets without a socket and system UIDs.
++            StringAppendF(&commands, "-A %s -o lo -j RETURN\n", out.c_str());
++            StringAppendF(&commands, "-A %s -p tcp --tcp-flags RST RST -j RETURN\n", out.c_str());
++            commands += makeCriticalCommands(target, out.c_str());
++            StringAppendF(&commands, "-A %s -m owner ! --socket-exists -j RETURN\n", out.c_str());
++            StringAppendF(&commands, "-A %s -m owner --uid-owner 0-9999 -j RETURN\n", out.c_str());
++
++            StringAppendF(&commands, "-A %s -i lo -j RETURN\n", in.c_str());
++            StringAppendF(&commands, "-A %s -p tcp --tcp-flags RST RST -j RETURN\n", in.c_str());
++            StringAppendF(&commands, "-A %s -p %s -j RETURN\n", in.c_str(),
++                          target == V6 ? "icmpv6" : "icmp");
++            StringAppendF(&commands, "-A %s -m owner --uid-owner 0-9999 -j RETURN\n", in.c_str());
++        }
++        for (const int32_t uid : uids) {
++            StringAppendF(&commands, "-A %s -m owner --uid-owner %d -j %s\n", out.c_str(), uid,
++                          uidTarget);
++            StringAppendF(&commands, "-A %s -m owner --uid-owner %d -j %s\n", in.c_str(), uid,
++                          uidTarget);
++        }
++        if (info->isAllowlist) {
++            StringAppendF(&commands, "-A %s -j DROP\n", out.c_str());
++            StringAppendF(&commands, "-A %s -m socket -j DROP\n", in.c_str());
++        }
++        commands += "COMMIT\n";
++        res |= execIptablesRestore(target, commands);
++    }
++    return res ? -EREMOTEIO : 0;
++}
++
++int FirewallController::enableChildChain(int chain, bool enable) {
++    const ChildChainInfo* info = findChildChain(chain);
++    if (info == nullptr) return 0;  // Not emulated
++    if ((mEnabledChildChains.count(chain) != 0) == enable) return 0;
++
++    const char* op = enable ? "-A" : "-D";
++    std::string command = StringPrintf(
++            "*filter\n"
++            "%s fw_INPUT -j %s_in\n"
++            "%s fw_OUTPUT -j %s\n"
++            "COMMIT\n",
++            op, info->name, op, info->name);
++    if (execIptablesRestore(V4V6, command) != 0) return -EREMOTEIO;
++    if (enable) {
++        mEnabledChildChains.insert(chain);
++    } else {
++        mEnabledChildChains.erase(chain);
++    }
++    return 0;
++}
++
++int FirewallController::setUidRule(int chain, int uid, FirewallRule rule) {
++    const ChildChainInfo* info = findChildChain(chain);
++    if (info == nullptr) return 0;  // Not emulated
++    if (uid < 0) return -EINVAL;
++
++    const bool add = (rule == ALLOW) == info->isAllowlist;
++    std::set<int32_t>& uids = mChildChainUids[chain];
++    const bool changed = add ? uids.insert(uid).second : (uids.erase(uid) != 0);
++    return changed ? writeChildChain(chain) : 0;
++}
++
++bool FirewallController::isUidBlocked(uid_t uid) {
++    // System UIDs pass every chain, as in writeChildChain().
++    if (uid < 10000) return false;
++
++    std::lock_guard guard(lock);
++    for (const int chain : mEnabledChildChains) {
++        const ChildChainInfo* info = findChildChain(chain);
++        if (info == nullptr) continue;
++        const auto it = mChildChainUids.find(chain);
++        const bool listed = it != mChildChainUids.end() && it->second.count(uid) != 0;
++        if (listed != info->isAllowlist) return true;
++    }
++    return false;
++}
++
++int FirewallController::replaceUidChain(const std::string& name, bool isAllowlist,
++                                        const std::vector<int32_t>& uids) {
++    const ChildChainInfo* info = findChildChain(name);
++    if (info == nullptr || info->isAllowlist != isAllowlist) return -EINVAL;
++
++    std::set<int32_t> newUids;
++    for (const int32_t uid : uids) {
++        if (uid >= 0) newUids.insert(uid);
++    }
++    std::set<int32_t>& current = mChildChainUids[info->id];
++    if (newUids == current) return 0;
++    current = std::move(newUids);
++    return writeChildChain(info->id);
+ }
+ 
+ int FirewallController::setFirewallType(FirewallType ftype) {
+diff --git a/server/FirewallController.h b/server/FirewallController.h
+index cfdd08ce..fc437325 100644
+--- a/server/FirewallController.h
++++ b/server/FirewallController.h
+@@ -18,6 +18,7 @@
+ #define _FIREWALL_CONTROLLER_H
+ 
+ #include <sys/types.h>
++#include <map>
+ #include <mutex>
+ #include <set>
+ #include <string>
+@@ -47,8 +48,16 @@ public:
+ 
+   /* Match traffic going in/out over the given iface. */
+   int setInterfaceRule(const char*, FirewallRule);
++  /*
++   * UID firewall child chains (dozable, standby, background...) as iptables chains, for kernels
++   * without eBPF where the BPF maps that normally hold them are unavailable.
++   */
++  int enableChildChain(int chain, bool enable);
+   /* Match traffic owned by given UID. This is specific to a particular chain. */
+-  int setUidRule(ChildChain, int, FirewallRule);
++  int setUidRule(int chain, int uid, FirewallRule rule);
++  int replaceUidChain(const std::string& name, bool isAllowlist, const std::vector<int32_t>& uids);
++  /* Whether the enabled child chains block |uid|. Takes |lock|; used by the DNS resolver. */
++  bool isUidBlocked(uid_t uid);
+ 
+   static std::string makeCriticalCommands(IptablesTarget target, const char* chainName);
+ 
+@@ -69,7 +78,10 @@ protected:
+ private:
+   FirewallType mFirewallType;
+   std::set<std::string> mIfaceRules;
++  std::map<int, std::set<int32_t>> mChildChainUids;
++  std::set<int> mEnabledChildChains;
+   int flushRules(void);
++  int writeChildChain(int chain);
+ };
+ 
+ }  // namespace net
+diff --git a/server/NetdNativeService.cpp b/server/NetdNativeService.cpp
+index 4686cd0a..3e853377 100644
+--- a/server/NetdNativeService.cpp
++++ b/server/NetdNativeService.cpp
+@@ -208,9 +208,14 @@ binder::Status NetdNativeService::isAlive(bool *alive) {
+     return binder::Status::ok();
+ }
+ 
+-binder::Status NetdNativeService::firewallReplaceUidChain(const std::string&, bool,
+-                                                          const std::vector<int32_t>&, bool*) {
+-    DEPRECATED;
++binder::Status NetdNativeService::firewallReplaceUidChain(const std::string& chainName,
++                                                          bool isAllowlist,
++                                                          const std::vector<int32_t>& uids,
++                                                          bool* ret) {
++    NETD_LOCKING_RPC(gCtls->firewallCtrl.lock, PERM_NETWORK_STACK, PERM_MAINLINE_NETWORK_STACK);
++    int err = gCtls->firewallCtrl.replaceUidChain(chainName, isAllowlist, uids);
++    *ret = (err == 0);
++    return binder::Status::ok();
+ }
+ 
+ binder::Status NetdNativeService::bandwidthEnableDataSaver(bool enable, bool *ret) {
+@@ -1091,12 +1096,20 @@ binder::Status NetdNativeService::firewallSetInterfaceRule(const std::string& if
+     return statusFromErrcode(res);
+ }
+ 
+-binder::Status NetdNativeService::firewallSetUidRule(int32_t, int32_t, int32_t) {
+-    DEPRECATED;
++binder::Status NetdNativeService::firewallSetUidRule(int32_t childChain, int32_t uid,
++                                                     int32_t firewallRule) {
++    NETD_LOCKING_RPC(gCtls->firewallCtrl.lock, PERM_NETWORK_STACK, PERM_MAINLINE_NETWORK_STACK);
++    auto rule = static_cast<FirewallRule>(firewallRule);
++
++    int res = gCtls->firewallCtrl.setUidRule(childChain, uid, rule);
++    return statusFromErrcode(res);
+ }
+ 
+-binder::Status NetdNativeService::firewallEnableChildChain(int32_t, bool) {
+-    DEPRECATED;
++binder::Status NetdNativeService::firewallEnableChildChain(int32_t childChain, bool enable) {
++    NETD_LOCKING_RPC(gCtls->firewallCtrl.lock, PERM_NETWORK_STACK, PERM_MAINLINE_NETWORK_STACK);
++
++    int res = gCtls->firewallCtrl.enableChildChain(childChain, enable);
++    return statusFromErrcode(res);
+ }
+ 
+ binder::Status NetdNativeService::firewallAddUidInterfaceRules(const std::string&,
+diff --git a/server/main.cpp b/server/main.cpp
+index de508d1e..a38962bc 100644
+--- a/server/main.cpp
++++ b/server/main.cpp
+@@ -107,6 +107,10 @@ bool evaluateDomainNameCallback(const android_net_context& netcontext, const cha
+     return true;
+ }
+ 
++bool isUidBlockedCallback(uid_t uid) {
++    return gCtls->firewallCtrl.isUidBlocked(uid);
++}
++
+ bool initDnsResolver() {
+     ResolverNetdCallbacks callbacks = {
+             .check_calling_permission = &checkCallingPermissionCallback,
+@@ -114,6 +118,7 @@ bool initDnsResolver() {
+             .log = &logCallback,
+             .tagSocket = &tagSocketCallback,
+             .evaluate_domain_name = &evaluateDomainNameCallback,
++            .is_uid_blocked = &isUidBlockedCallback,
+     };
+     return resolv_init(&callbacks);
+ }
+-- 
+2.51.0
+
