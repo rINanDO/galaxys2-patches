@@ -184,6 +184,14 @@ on.
   counter sets. `init.smdk4210.rc` gives the files the groups qtaguid
   checks (`net_bw_stats`, `net_bw_acct`), and system_server may write the
   `ctrl` file.
+- **OTA updates in TWRP** (`bootable_recovery` 0001): since Android 9 the
+  Updater passes the package to recovery only through the bootloader
+  control block in the misc partition. TWRP's fstab for this phone has no
+  `/misc`, so the phone rebooted into TWRP and nothing was installed.
+  uncrypt's `setup-bcb` also writes the arguments to
+  `/cache/recovery/command`, which TWRP reads, and `clear-bcb` removes it;
+  TWRP then installs the package through the block map uncrypt makes at
+  shutdown.
 - **Video freezing after a surface change** (`frameworks_av` 0017): the SEC AVC
   decoder aligns its port height after its buffers were allocated. ACodec then
   set a new surface to that size, and the surface dropped every buffer, so a
@@ -907,6 +915,10 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
   lookups fail without going out.
 - Statistics: traffic is counted per app and per network again, so
   Settings shows data usage.
+- Updater: a downloaded update is installed in TWRP. Before, the phone
+  rebooted into TWRP without installing it. A phone on an older build
+  installs this build by hand once (in TWRP, the downloaded zip is in
+  `/data/lineageos_updates`); later updates install by themselves.
 - Updater: "Recent changes" and "View downloads" open the GitHub
   releases page, which has the changelogs, instead of the LineageOS
   website.
