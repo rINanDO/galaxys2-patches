@@ -403,6 +403,13 @@ on.
   buffers per frame. Both now keep freed memory for a second, as apps do.
   At 800 MHz during 480p playback, SurfaceFlinger's main thread drops from
   about 22% to 18% of one core.
+- **Fast swipes snap back** (`frameworks_native` 0007): Android now drops
+  the velocity of a swipe when the finger is lifted more than 40 ms after
+  its last movement, assuming it had stopped. The mXT224 touchscreen
+  reports the lift 45 ms after its last movement on every swipe, so every
+  fling had no velocity: a fast swipe opened the app drawer or the
+  notification shade partly and it fell back. The lift may now come up to
+  70 ms after the last movement; the 40 ms between movements stays.
 - **Recorded videos with a short audio track** (`frameworks_av` 0020-0021):
   in 1080p recordings the audio could end several seconds before the
   video (5-7 s of 40-50 s after NewPipe had played), and the sound ran
@@ -904,6 +911,12 @@ in patches. The main ones:
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261207 (7 December 2026)
+
+- Gestures: fast swipes no longer snap back. A quick swipe up opens the
+  app drawer and a quick swipe down opens the notification shade, where
+  before they opened partly and fell back.
 
 ### 20261204 (4 December 2026)
 
