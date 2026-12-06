@@ -494,6 +494,16 @@ on.
 - **FM radio backend** (`packages_apps_FMRadio` 0001): libfmjni gets an
   `si4709` vendor choice that builds the Si4709 backend from
   `galaxys2-common/fmradio`.
+- **3-button navigation by default** (`packages_apps_SetupWizard` 0001):
+  the setup wizard switches gesture navigation on for every phone without
+  a recents key. The S2 has Home, Back and Menu keys and needs no
+  navigation bar, but the gesture's bottom-edge swipe took upward scrolls
+  that started near the bottom of the small screen for the recent apps
+  screen. The patch adds `config_defaultGesturalNavigation`, which
+  `galaxys2-common` sets to false: a new install starts with 3-button
+  navigation, preselected on the wizard's navigation page. Gestures can
+  still be chosen there or in Settings. Existing installs keep their mode;
+  change it in Settings → System → Gestures → System navigation.
 - **Storage after a framework restart** (`system_vold`): vold detaches the
   old FUSE mount on `/storage/emulated` when it unmounts the volume. On this
   kernel it was left behind on top of the new one, and the adb shell and
@@ -917,6 +927,11 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
 - Gestures: fast swipes no longer snap back. A quick swipe up opens the
   app drawer and a quick swipe down opens the notification shade, where
   before they opened partly and fell back.
+- Navigation: a new install starts with 3-button navigation instead of
+  gestures, so scrolling up from near the bottom of the screen no longer
+  opens the recent apps. The hardware keys work as before. Phones that
+  are already set up keep their navigation mode: switch to 3-button
+  navigation in Settings → System → Gestures → System navigation.
 
 ### 20261204 (4 December 2026)
 

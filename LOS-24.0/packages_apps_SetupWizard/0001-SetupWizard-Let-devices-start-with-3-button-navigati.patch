@@ -1,0 +1,75 @@
+From 6c3e250f1da9146d9ce2ec05ff40159e6fff2e17 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Sun, 6 Dec 2026 15:54:21 +0100
+Subject: [PATCH] SetupWizard: Let devices start with 3-button navigation
+
+Gesture navigation is switched on for every device without a recents
+(app switch) key. Devices whose other hardware keys make the navigation
+bar unneeded may prefer to leave the bottom edge to the apps: add
+config_defaultGesturalNavigation (true by default). When a device sets it
+to false, gesture navigation isn't switched on and the navigation page
+preselects 3-button navigation; gestures can still be chosen there and
+in Settings.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I51033db49888ca6c963d114668f6df8f20603b9c
+---
+ .../setupwizard/settings/NavigationSettingsActivity.kt        | 4 ++++
+ .../java/org/lineageos/setupwizard/util/SetupWizardUtils.kt   | 4 ++++
+ app/src/main/res/values/config.xml                            | 4 ++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/app/src/main/java/org/lineageos/setupwizard/settings/NavigationSettingsActivity.kt b/app/src/main/java/org/lineageos/setupwizard/settings/NavigationSettingsActivity.kt
+index d106643..643b146 100644
+--- a/app/src/main/java/org/lineageos/setupwizard/settings/NavigationSettingsActivity.kt
++++ b/app/src/main/java/org/lineageos/setupwizard/settings/NavigationSettingsActivity.kt
+@@ -72,6 +72,10 @@ class NavigationSettingsActivity : BaseSetupWizardActivity() {
+             navigationIllustration.playAnimation()
+         }
+ 
++        if (!resources.getBoolean(R.bool.config_defaultGesturalNavigation)) {
++            modeGroup.check(R.id.mode_sw_keys)
++        }
++
+         var available = 3
+         if (!SetupWizardUtils.isPackageInstalled(this, NAV_BAR_MODE_GESTURAL_OVERLAY)) {
+             gestureButton.visibility = View.GONE
+diff --git a/app/src/main/java/org/lineageos/setupwizard/util/SetupWizardUtils.kt b/app/src/main/java/org/lineageos/setupwizard/util/SetupWizardUtils.kt
+index 69d99cd..e3d5049 100644
+--- a/app/src/main/java/org/lineageos/setupwizard/util/SetupWizardUtils.kt
++++ b/app/src/main/java/org/lineageos/setupwizard/util/SetupWizardUtils.kt
+@@ -45,6 +45,7 @@ import org.lineageos.setupwizard.ENABLE_RECOVERY_UPDATE
+ import org.lineageos.setupwizard.KEY_SEND_METRICS
+ import org.lineageos.setupwizard.LOGV
+ import org.lineageos.setupwizard.NAVIGATION_OPTION_KEY
++import org.lineageos.setupwizard.R
+ import org.lineageos.setupwizard.SetupWizardApp
+ import org.lineageos.setupwizard.UPDATE_RECOVERY_PROP
+ import org.lineageos.setupwizard.base.BaseSetupWizardActivity
+@@ -152,6 +153,9 @@ object SetupWizardUtils {
+         if (!isPackageInstalled(context, NAV_BAR_MODE_GESTURAL_OVERLAY)) {
+             return
+         }
++        if (!context.resources.getBoolean(R.bool.config_defaultGesturalNavigation)) {
++            return
++        }
+         val deviceKeys =
+             context.resources.getInteger(
+                 org.lineageos.platform.internal.R.integer.config_deviceHardwareKeys
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index 05a9d6d..d5d05c4 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -10,4 +10,8 @@
+     <string name="wizard_script_uri" translatable="false">android.resource://org.lineageos.setupwizard/raw/wizard_script</string>
+     <string name="wizard_script_user_uri" translatable="false">android.resource://org.lineageos.setupwizard/raw/wizard_script_user</string>
+     <bool name="config_isLargeNoTouch">false</bool>
++    <!-- Whether gesture navigation is the default on devices without a recents (app switch)
++         key. Devices whose other hardware keys make the navigation bar unneeded can set this to
++         false to start with 3-button navigation, which leaves the bottom edge to the apps. -->
++    <bool name="config_defaultGesturalNavigation">true</bool>
+ </resources>
+-- 
+2.51.0
+
