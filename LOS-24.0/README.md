@@ -79,6 +79,13 @@ Notes:
   be installed by hand.
 - A ROM update can turn Magisk off (see "Root with Magisk"); flash the
   installer zip again after the update.
+- The LineageOS 20.0 builds are published in the same repository with
+  their own list (`LOS-20.0/ota/i9100.json`) and tags
+  (`lineage-20.0-<date>`), so neither Updater offers the other's builds.
+  Because the releases page lists both versions, "Recent changes" opens
+  the [Changelog](#changelog) of this README and "View downloads" the
+  latest release (an overlay in `device/samsung/i9100`); 20.0 releases are
+  never marked latest.
 
 ## Cleaning up
 

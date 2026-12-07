@@ -44,6 +44,55 @@ Your build will be put (after many hours) in:
 
 `~/android/system/out/target/product/i9100`
 
+## Publishing a build as an OTA update
+
+The Updater app in Settings → System → System updates reads its list of
+builds from `ota/i9100.json` in this repository (the
+`lineage.updater.uri` property in `device/samsung/i9100`). It offers a
+build when its `romtype` matches the installed one (`UNOFFICIAL`), its
+`version` is `20.0` and its `datetime` is newer than the installed
+build's `ro.build.date.utc`. It downloads the zip and reboots into
+recovery, which installs it.
+
+To publish a build, add its changelog entry to this README first, then:
+
+```bash
+patches/galaxys2-patches/LOS-20.0/ota/publish-ota.py \
+    out/target/product/i9100/lineage-20.0-<date>-UNOFFICIAL-i9100.zip
+```
+
+The script creates the GitHub release `lineage-20.0-<date>` and uploads
+the zip. The release notes list the changelog entries of all builds
+since the previous release, grouped by topic (the text before the first
+colon of each entry, like `Kernel`), followed by an install note and the
+zip's sha256. A file `ota/notes/<date>.md` replaces the list for that
+release. The script then adds the build to `ota/i9100.json` and commits
+and pushes that file. A second build of the same day replaces the zip in
+its release. It refuses a zip whose build date doesn't match its name:
+the older zip names in `out/` are hard links to the newest build.
+`--dry-run` shows what it would do. It takes the GitHub token from git's
+credential store.
+
+LineageOS 20.0 and 24.0 are kept apart:
+
+- Each version has its own build list (`LOS-20.0/ota/i9100.json`,
+  `LOS-24.0/ota/i9100.json`) and its own release tags
+  (`lineage-20.0-<date>`, `lineage-24.0-<date>`). The 20.0 list uses the
+  format of the 20.0 Updater (`{"response": [...]}`), so a 24.0 build
+  can't show up in it.
+- "Recent changes" in the 20.0 Updater opens the [Changelog](#changelog)
+  of this README (an overlay in `device/samsung/i9100`), not the GitHub
+  releases page, which lists the builds of both versions.
+- 20.0 releases are created with `make_latest=false`, so GitHub's
+  "Latest release" stays the newest 24.0 build.
+
+Notes:
+
+- Builds without the `lineage.updater.uri` property ask LineageOS's own
+  server, which no longer serves 20.0 or the i9100. The first build with
+  it has to be installed by hand.
+- The update is installed by TWRP (see `bootable_recovery` 0001 below).
+
 ## Cleaning up
 
 To return the tree to plain LineageOS 20.0, without any local manifest or
@@ -214,6 +263,14 @@ kernel feature. Grouped by the problem they solve:
   display name is still empty while a newly inserted SIM is set up, and
   Messaging crashed with a NullPointerException on the first boot with the
   SIM. It stores an empty name until the next refresh fills it in.
+- **OTA updates in TWRP** (`bootable_recovery` 0001): since Android 9 the
+  Updater passes the package to recovery only through the bootloader
+  control block in the misc partition. TWRP's fstab for this phone has no
+  `/misc`, so the phone would reboot into TWRP and install nothing.
+  uncrypt's `setup-bcb` also writes the arguments to
+  `/cache/recovery/command`, which TWRP reads, and `clear-bcb` removes it;
+  TWRP then installs the package through the block map uncrypt makes at
+  shutdown. Same patch as LOS-24.0.
 - **SET_DATA_PROFILE never answered** (`frameworks_opt_telephony` 0001):
   before IRadio 1.4 (this RIL is 1.1), telephony only sends the persistent
   data profiles and makes no HAL call when none of them is persistent, but
@@ -434,3 +491,10 @@ Chromium hard-codes `allow_es_version_fallback = false` with no switch or
 feature flag, so it can't create a GL context, blocklists the GPU and
 rasterizes everything in software. A newer WebView can't be made usable
 with flags, so the pin stays at 145.
+
+## Changelog
+
+The changes and fixes in each build, newest first. Each build is named
+after its zip, `lineage-20.0-<date>-UNOFFICIAL-i9100.zip`. Entries start
+with a topic and a colon (`Updater: ...`); the release notes group them
+by topic.

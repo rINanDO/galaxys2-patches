@@ -1,0 +1,62 @@
+From 3f90dcb31a9f46d9fa5a1bc2875fb4d1c62fc70c Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Sat, 5 Dec 2026 01:19:38 +0100
+Subject: [PATCH] uncrypt: Also write the recovery arguments to
+ /cache/recovery/command
+
+Since Android 9 the recovery arguments (an OTA package, a data wipe) only
+go to the bootloader control block in the misc partition. A recovery that
+does not use the misc partition, such as TWRP on devices whose TWRP fstab
+has no /misc, never sees them: the phone reboots into recovery and
+nothing happens. Those recoveries still read /cache/recovery/command, so
+let setup-bcb write the arguments there as well and clear-bcb remove the
+file again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I6937b678e46ec5ed2ead465707b8678a81fea75c
+---
+ uncrypt/uncrypt.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/uncrypt/uncrypt.cpp b/uncrypt/uncrypt.cpp
+index c798e31d..9a882420 100644
+--- a/uncrypt/uncrypt.cpp
++++ b/uncrypt/uncrypt.cpp
+@@ -138,6 +138,8 @@ static constexpr int FIBMAP_RETRY_LIMIT = 3;
+ static const std::string CACHE_BLOCK_MAP = "/cache/recovery/block.map";
+ static const std::string UNCRYPT_PATH_FILE = "/cache/recovery/uncrypt_file";
+ static const std::string UNCRYPT_STATUS = "/cache/recovery/uncrypt_status";
++// Recoveries such as TWRP that don't use the misc partition read their arguments from here.
++static const std::string CACHE_COMMAND_FILE = "/cache/recovery/command";
+ static const std::string UNCRYPT_SOCKET = "uncrypt";
+ 
+ static Fstab fstab;
+@@ -555,6 +557,9 @@ static bool uncrypt_wrapper(const char* input_path, const char* map_file, const
+ 
+ static bool clear_bcb(const int socket) {
+     std::string err;
++    if (unlink(CACHE_COMMAND_FILE.c_str()) == -1 && errno != ENOENT) {
++        PLOG(WARNING) << "failed to remove " << CACHE_COMMAND_FILE;
++    }
+     if (!clear_bootloader_message(&err)) {
+         LOG(ERROR) << "failed to clear bootloader message: " << err;
+         write_status_to_socket(-1, socket);
+@@ -601,6 +606,14 @@ static bool setup_bcb(const int socket) {
+         write_status_to_socket(-1, socket);
+         return false;
+     }
++    // Also leave the arguments in the command file for a recovery that doesn't read the BCB.
++    std::string command;
++    for (const auto& option : options) {
++        if (!option.empty()) command += option + "\n";
++    }
++    if (!android::base::WriteStringToFile(command, CACHE_COMMAND_FILE)) {
++        PLOG(WARNING) << "failed to write " << CACHE_COMMAND_FILE;
++    }
+     if (!wipe_package.empty() && !write_wipe_package(wipe_package, &err)) {
+         PLOG(ERROR) << "failed to set wipe package: " << err;
+         write_status_to_socket(-1, socket);
+-- 
+2.51.0
+

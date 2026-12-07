@@ -16,6 +16,7 @@
 PATCHED_REPOS=(
     "art                              art"
     "bionic                           bionic"
+    "bootable/recovery                bootable_recovery"
     "build/make                       build_make"
     "device/lineage/sepolicy          device_lineage_sepolicy"
     "external/perfetto                external_perfetto"
