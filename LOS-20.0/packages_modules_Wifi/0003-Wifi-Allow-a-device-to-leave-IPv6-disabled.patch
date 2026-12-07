@@ -1,0 +1,71 @@
+From bcf4c03a8179d87f7e3b16513d770e10a905faa7 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 7 Dec 2026 18:35:11 +0100
+Subject: [PATCH 3/4] Wifi: Allow a device to leave IPv6 disabled
+
+Add config_wifiDisableIpv6. When set, Wi-Fi provisions the network
+without IPv6. Some Wi-Fi firmware has no Neighbor Discovery offload, and
+a router that keeps checking the device's IPv6 addresses then wakes it
+every few seconds while it sleeps.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I6d06bcda28d6f2728c20884884d6b6d76caa1d5b
+---
+ service/ServiceWifiResources/res/values/config.xml       | 5 +++++
+ service/ServiceWifiResources/res/values/overlayable.xml  | 1 +
+ service/java/com/android/server/wifi/ClientModeImpl.java | 6 ++++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/service/ServiceWifiResources/res/values/config.xml b/service/ServiceWifiResources/res/values/config.xml
+index 48667553ef..b9f064398f 100644
+--- a/service/ServiceWifiResources/res/values/config.xml
++++ b/service/ServiceWifiResources/res/values/config.xml
+@@ -881,4 +881,9 @@
+     <!-- The world mode country code value definition in the wifi driver -->
+     <string translatable="false" name="config_wifiDriverWorldModeCountryCode">00</string>
+ 
++    <!-- Boolean indicating whether IPv6 should be left disabled on Wi-Fi. For devices
++         whose Wi-Fi firmware has no Neighbor Discovery offload: routers that keep checking
++         their neighbors' addresses then wake the device every few seconds while it sleeps. -->
++    <bool translatable="false" name="config_wifiDisableIpv6">false</bool>
++
+ </resources>
+diff --git a/service/ServiceWifiResources/res/values/overlayable.xml b/service/ServiceWifiResources/res/values/overlayable.xml
+index 160b711091..e6ba2c6779 100644
+--- a/service/ServiceWifiResources/res/values/overlayable.xml
++++ b/service/ServiceWifiResources/res/values/overlayable.xml
+@@ -241,6 +241,7 @@
+           <item type="array" name="config_wifiExcludedFromUserApprovalForD2dInterfacePriority" />
+           <item type="bool" name="config_wifiNetworkCentricQosPolicyFeatureEnabled" />
+           <item type="string" name="config_wifiDriverWorldModeCountryCode" />
++          <item type="bool" name="config_wifiDisableIpv6" />
+           <!-- Params from config.xml that can be overlayed -->
+ 
+           <!-- Params from strings.xml that can be overlayed -->
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index 9ea75285d8..a70d6acebc 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -6998,6 +6998,9 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                 prov.withRandomMacAddress();
+             }
+             prov.withDhcpOptions(convertToInternalDhcpOptions(options));
++            if (mContext.getResources().getBoolean(R.bool.config_wifiDisableIpv6)) {
++                prov.withoutIPv6();
++            }
+             mIpClient.startProvisioning(prov.build());
+         } else {
+             sendNetworkChangeBroadcast(DetailedState.OBTAINING_IPADDR);
+@@ -7058,6 +7061,9 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                 prov.withRandomMacAddress();
+             }
+             prov.withDhcpOptions(convertToInternalDhcpOptions(options));
++            if (mContext.getResources().getBoolean(R.bool.config_wifiDisableIpv6)) {
++                prov.withoutIPv6();
++            }
+             mIpClient.startProvisioning(prov.build());
+         }
+ 
+-- 
+2.37.2
+

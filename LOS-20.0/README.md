@@ -292,6 +292,15 @@ kernel feature. Grouped by the problem they solve:
   0.7 mAh an hour. The alarm is inexact, so the real gaps are about 1.75
   times longer (measured 3.5, 7 and 14 minutes), and with the screen off a
   saved network can take up to about 17 minutes to be rejoined.
+- **Wi-Fi without IPv6 and lost routes** (`packages_modules_Wifi` 0003-0004,
+  from LOS-24.0): 0003 adds `config_wifiDisableIpv6`, which the device
+  sets. 0004: when the gateway stops answering, Wi-Fi reprovisions in
+  place and registered the new network with the old routes, which went in
+  just before the old address was cleared; this kernel drops every route
+  of the interface with its last IPv4 address, and the new lease brought
+  the same routes, so Wi-Fi stayed connected without internet. The new
+  network now starts without link properties and gets its routes after
+  DHCP.
 
 ## Fixes in the device and kernel repos
 
@@ -352,6 +361,33 @@ phone.
   60 characters no longer logs an `inc_nlink` warning (`fs/inode.c:347`),
   dozens of times per boot. The link count is set back to 1 with
   `set_nlink()`, as in mainline; nothing on disk was ever wrong.
+- **Ported from LOS-24.0** (the same Linux 3.0 bugs):
+  - *Phone freezing completely (ashmem deadlock)*: ashmem copied a
+    buffer's name from or to the app while holding its global lock; when
+    that copy faulted while another thread of the app was in `mmap()`,
+    both waited forever, and system_server and SystemUI blocked on the
+    lock too. The copies now happen outside the lock.
+  - *Random crashes in JIT-compiled code*: `cacheflush()` skipped the
+    rest of a range at the first page that wasn't mapped yet, so the CPU
+    kept running stale instructions. It now flushes page by page and maps
+    each page first.
+  - *Modem and Wi-Fi wakeups*: wake lock holds shorter than a second were
+    rounded down to 0, so the phone could suspend before rild read an
+    incoming call or SMS. A modem wakeup during suspend now aborts the
+    suspend with a 500 ms wakeup event instead of keeping the phone awake
+    until the HSIC link suspends again.
+  - *Stalls from swapping instead of killing cached apps*: the low memory
+    killer (in-kernel on 20.0) counted mapped file pages as free cache, so
+    cached apps sat in zram instead of being killed. For cached apps
+    mapped pages no longer count.
+  - *Stalls during video playback*: with the contiguous ION heap full,
+    gralloc's non-contiguous fallback asked for 1 MB and 64 KB chunks with
+    reclaim, and kswapd swapped out every app. Those chunks are now only
+    taken when they are free already.
+  - *Apps always told memory is low*: `/proc/meminfo` has `MemAvailable`
+    (backported from 3.14).
+  - *Black screen after waking up*: fb0 keeps its own memory when the
+    composer puts an overlay on its window.
 
 ### Device (`device/samsung/galaxys2-common`, `device/samsung/i9100`)
 
@@ -422,6 +458,14 @@ phone.
   The shim answers them with `REQUEST_NOT_SUPPORTED` (no IMS, LTE, cell
   info or CDMA on this modem). See also `SET_DATA_PROFILE` under
   frameworks/opt/telephony.
+- **GPS shim**: no positions in logcat, and the jitter filter compares the
+  horizontal distance in metres with its thresholds (it added up raw
+  degree and altitude differences).
+- **IPv4 only on Wi-Fi** (`config_wifiDisableIpv6`, needs
+  `packages_modules_Wifi` 0003): the BCM4330 firmware has no Neighbor
+  Discovery offload, so a router checking the phone's IPv6 addresses
+  every few seconds kept waking it (25-39 %/h battery drain measured on
+  23.2).
 
 ### Hardware (`hardware/samsung`)
 
@@ -469,6 +513,24 @@ phone.
   ("Boosted" from earlier builds) forced every layer to the GPU, and this
   device has no color modes in Settings to reset it. `init.smdk4210.rc`
   now sets it back to 1.0 before surfaceflinger starts.
+- **Ported from LOS-24.0**:
+  - *Sync fence leak*: every layer's acquire fence is closed once the
+    frame is posted, including layers left out by a skipped window (20.0
+    already closed the framebuffer target and failed FIMC layers).
+  - *Black screen with a tiny video*: layers narrower than 128 bytes,
+    which the kernel rejects as a window, are composed on the GPU.
+  - *Torn FIMC/FIMG output*: a destination buffer is only drawn into
+    again after the retire fence of the frame that replaced it on screen.
+  - *Flickering video with a full ION heap*: while decoder buffers
+    without a physical address show up (gralloc's non-contiguous
+    fallback), and for about 2 s after, the video stays on the GPU
+    instead of switching between GPU and FIMC every frame.
+  - *media.swcodec abort in libUMP*: a cloned buffer handle registered
+    after the original was freed is imported from its ION fd again.
+  - *SurfaceFlinger crash in `glGetUniformLocation`*
+    (`vendor/samsung/galaxys2-common`, `libMali.so`): the blob compared
+    uniform names past the end of a shorter stored name. The blob is
+    patched; `fix-libMali-memcmp.py` there makes it from the original.
 
 ### WebView
 
