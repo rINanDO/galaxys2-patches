@@ -388,6 +388,43 @@ phone.
     (backported from 3.14).
   - *Black screen after waking up*: fb0 keeps its own memory when the
     composer puts an overlay on its window.
+  - *Wi-Fi without internet*: adding the default route to a network's
+    table could fail with ENETUNREACH when the gateway was only reachable
+    through that same table. The gateway is now looked up in the route's
+    own table first.
+  - *Random "Network is unreachable" for ping and UDP*: flows built on the
+    stack carried a random UID, so the UID routing rules matched at
+    random. They now carry the socket's UID.
+  - *Apps keep dead connections*: SOCK_DESTROY is completed and enabled,
+    so Connectivity closes an app's connections as soon as it loses its
+    network.
+  - *Long press on Menu doesn't open recent apps*: an LED command sent
+    while a touch key is held made the controller report a release; it
+    is now sent when the key is released.
+  - *Camera*:
+    - FIMC0 has 12 MB, so 720p preview gets 8 buffers instead of 3 and
+      no longer stalls (7 MB less RAM).
+    - Recording selects the camera input again after the composer used
+      FIMC2 for video, and FIMC2 stops when the camera app is killed
+      while recording.
+    - Closing a FIMC that the decoder's colour conversion had open no
+      longer stops the camera under the camera HAL.
+    - An interrupt of a running output job goes to the output handler,
+      instead of panicking in the capture handler.
+    - The capture crop is applied, for digital zoom (needs camera HAL
+      support), and fixed 24/25 fps are calibrated.
+  - *Video stutter*: taking a bus lock never lowers the bus level, 720p
+    decoding locks the bus at L0 (FIMC colour conversion runs at
+    160 MHz), and `mmap()` uses the rbtree gap search from Linux 3.8
+    instead of walking all VMAs. The MFC driver reports its free decoder
+    memory (`IOCTL_MFC_GET_FREE_MEM`).
+  - *Slow UI animations*: the Mali clock steps up at 50%/60% load instead
+    of 85%/90%, and goes from 100 to 267 MHz at once. The GPU clock and
+    voltage controls use the 3 real DVFS steps and are root-only.
+  - *Battery*: the fuel gauge's `voltage_now` and `capacity` sysfs files no
+    longer return garbage.
+  - *USB keyboards and mice behind an OTG hub* work (split transactions),
+    and Ctrl-Alt-Del no longer reboots the phone without syncing.
 
 ### Device (`device/samsung/galaxys2-common`, `device/samsung/i9100`)
 
