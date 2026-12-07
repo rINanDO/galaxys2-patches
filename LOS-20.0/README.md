@@ -227,6 +227,14 @@ kernel feature. Grouped by the problem they solve:
   shared user id get their app id only when they are attached to the shared
   user, and the SDK sandbox has no app storage to migrate. Both are no
   longer reported.
+- **Assisted GPS** (`frameworks_base` 0026, ported from LOS-24.0): the GNSS
+  gets its reference location only from the cell info list, which this RIL
+  never fills: it predates `RIL_REQUEST_GET_CELL_INFO_LIST`. Without a
+  reference location the SiRF library doesn't start a SUPL session, so the
+  GPS never got assistance data. When the list has no serving cell, the GSM
+  or UMTS cell of the registration state is used, as Android 9 and older
+  did through `getCellLocation()`. On 24.0 a cold start got a fix in about
+  20 s instead of about 150 s.
 - **adb over USB** (`packages_modules_adb`): adbd falls back to the old
   blocking FunctionFS code, which this kernel needs.
 - **Build and kernel** (`build_make`, `vendor_lineage` 0001-0002):
@@ -498,6 +506,12 @@ phone.
 - **GPS shim**: no positions in logcat, and the jitter filter compares the
   horizontal distance in metres with its thresholds (it added up raw
   degree and altitude differences).
+- **GPS wakelocks and SUPL lookups** (sepolicy, ported from LOS-24.0): the
+  GNSS HAL may take wakelocks (`wakelock_use`) and create UDP sockets
+  (`net_domain`), so it stays awake during a fix and can look up its SUPL
+  server. libnetd_client only passes a lookup to netd after a test UDP
+  socket succeeds; before, the lookup fell back to bionic's local
+  resolver, which was denied as well.
 - **IPv4 only on Wi-Fi** (`config_wifiDisableIpv6`, needs
   `packages_modules_Wifi` 0003): the BCM4330 firmware has no Neighbor
   Discovery offload, so a router checking the phone's IPv6 addresses
@@ -568,6 +582,10 @@ phone.
     (`vendor/samsung/galaxys2-common`, `libMali.so`): the blob compared
     uniform names past the end of a shorter stored name. The blob is
     patched; `fix-libMali-memcmp.py` there makes it from the original.
+  - *GNSS wakelocks*: the GNSS service used `/dev/vndbinder` as its
+    default binder, so libpower couldn't find `ISystemSuspend` and the HAL
+    got no wakelocks during a fix. It stays on `/dev/binder` now; the
+    legacy GPS library doesn't use binder.
 
 ### WebView
 
