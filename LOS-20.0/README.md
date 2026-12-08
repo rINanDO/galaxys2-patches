@@ -487,6 +487,13 @@ phone.
   Proximity is checked in a call: the dialer holds the proximity screen-off
   wake lock only while the call is off-hook, and the screen goes dark while
   the sensor reports near.
+- **Accelerometer rate** (i9100 libsensors, ported from LOS-24.0): the
+  accelerometer runs at the rate the apps ask for. The HAL never passed it
+  to libakm (`batch()` did nothing, and `akm_set_delay()` was looked up
+  with the wrong signature), so it always ran at about 97 Hz through
+  system_server's real-time SensorService thread. With the screen on,
+  auto-rotate alone now gets 14 readings a second (5 with the screen off),
+  and SensorService uses 320 ms of CPU per 30 s instead of 1210 ms.
 - **ION for all apps**: every `untrusted_app` domain can open
   `/dev/ion`, not only `untrusted_app_27`. Gralloc runs in the app process,
   and without ION the buffers of newer apps (and their video) came from UMP
