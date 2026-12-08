@@ -179,6 +179,13 @@ kernel feature. Grouped by the problem they solve:
   legacy OMX codecs (no crash when a codec fails to load, empty vendor
   parameters, 64-bit buffer usage, buffer leaks), plus Bluetooth SCO call
   routing and adaptive playback for legacy CAF/QCOM devices.
+- **Video freezing after a surface change** (`frameworks_av` 0046, ported
+  from LOS-24.0): the SEC AVC decoder aligns its port height after its
+  buffers were allocated (640x360 becomes 640x368). When a player moves the
+  decoder to a new surface, ACodec set the surface to that size, the
+  surface dropped every buffer and the video froze while audio kept
+  playing, e.g. a 360p video in NewPipe on rotation. The new surface now
+  gets the size of the registered buffers.
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder
