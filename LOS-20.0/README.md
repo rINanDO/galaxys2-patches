@@ -623,6 +623,18 @@ phone.
     free MFC memory (kernel `IOCTL_MFC_GET_FREE_MEM`) when it is
     configured, so Android can reclaim a decoder from a background app or
     the app can fall back to the software decoder.
+  - *Landscape video on the GPU*: decoder output with a plain 90, 180 or
+    270 degree transform is rotated by the FIMC2 output rotator instead of
+    being left to the GPU. The camera preview (NV21/YV12) isn't rotated on
+    FIMC, since the camera HAL records on FIMC2. 20.0 also takes the
+    scan-out pitch from the rotated width. A 1080p clip in landscape:
+    Mali 40% busy -> idle, surfaceflinger CPU about 20% lower.
+    `debug.hwc.video_rotation=0` turns it off.
+  - *Full-screen layers above the bottom one* (the notification shade, a
+    WebView page above its video) are scanned out on a blending FIMD
+    window instead of being copied into the framebuffer target by the GPU.
+    `debug.hwc.upper_overlay=0` and `debug.hwc.app_over_video=0` turn them
+    off.
 
 ### WebView
 
