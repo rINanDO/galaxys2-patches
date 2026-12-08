@@ -924,6 +924,44 @@ in patches. The main ones:
 - **`packages_modules_Permission`** 0001-0002: the second patch reverts the
   first.
 
+## Memory use
+
+Idle memory compared with LOS-20.0. Measured on 8 December 2026 with the
+20.0 build of that day and the 24.0 build of 7 December, each on its own
+phone: a fresh boot, then about 3 minutes idle on the home screen with
+the screen off, then `/proc/meminfo` and `dumpsys meminfo`. The phone
+has 829 MB of RAM.
+
+| | 20.0 (two boots) | 24.0 |
+|---|---|---|
+| MemAvailable | 448 / 423 MB | 413 MB |
+| "Free RAM" (`dumpsys meminfo`) | 330 / 335 MB | 316 MB |
+| Used by processes (PSS) | 403 / 398 MB | 409 MB |
+| Used by the kernel | 150 / 153 MB | 157 MB |
+| Swap (zram) in use | 0.2 / 0.3 MB | 6 MB |
+| Memory status | normal | moderate |
+
+The processes that differ most (PSS):
+
+| Process | 20.0 | 24.0 |
+|---|---|---|
+| SystemUI | 78 MB | 97 MB |
+| Settings | 8.4 MB | 14.7 MB |
+| media.swcodec | 4.5 MB | 8.4 MB |
+| surfaceflinger | 7.0 MB | 8.5 MB |
+| system_server | 114 MB | 111 MB |
+| Launcher3 | 37 MB | 34 MB |
+| Phone | 19.5 MB | 17.4 MB |
+| zygote | 24 MB | 14 MB |
+
+Between two boots of the same build the figures differ by about 25 MB,
+mostly with the apps that happen to be cached, so 20.0 has 10-35 MB more
+available than 24.0. SystemUI is the main difference; 20.0's zygote
+preloads about 10 MB more, which every app shares. Each version also
+caches its own set of background processes (on 24.0 Health Connect,
+Photo Picker, OnDevicePersonalization and Managed Provisioning, 5-6 MB
+each); Android kills those first when memory runs short.
+
 ## Changelog
 
 The changes and fixes in each build, newest first. Each build is named
