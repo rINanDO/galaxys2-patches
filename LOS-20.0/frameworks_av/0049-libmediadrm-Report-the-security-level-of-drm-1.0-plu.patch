@@ -1,0 +1,57 @@
+From d84432d871267e50d4b9761a937a5697b936913e Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Tue, 8 Dec 2026 17:42:13 +0100
+Subject: [PATCH] libmediadrm: Report the security level of drm@1.0 plugins
+
+getSecurityLevel() failed with ERROR_DRM_CANNOT_HANDLE for plugins
+older than drm@1.1, which only have a device security level. ExoPlayer
+asks for a session's level to decide whether it needs a secure decoder,
+so every Widevine stream failed before playback (NPO Start: error 35000,
+"configuratiefout") on devices with the legacy Widevine plugin.
+
+For drm@1.0 plugins, use the device level from the "securityLevel"
+property that legacy Widevine reports: L1 is hardware secure, L2 is
+hardware secure crypto and L3 is software secure crypto. A session
+can't be more secure than the device. Other values still fail as before.
+
+Ported from the LOS-24.0 patch, where the function returns DrmStatus.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKRW6neAZHyrGxYYRYW
+Change-Id: Icf7c1d3178c5ad03764452baa9b03c3ff8c97171
+---
+ drm/libmediadrm/DrmHalHidl.cpp | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/drm/libmediadrm/DrmHalHidl.cpp b/drm/libmediadrm/DrmHalHidl.cpp
+index ea994833af..31c15a5090 100644
+--- a/drm/libmediadrm/DrmHalHidl.cpp
++++ b/drm/libmediadrm/DrmHalHidl.cpp
+@@ -1100,7 +1100,23 @@ status_t DrmHalHidl::getSecurityLevel(Vector<uint8_t> const& sessionId,
+     status_t err = UNKNOWN_ERROR;
+ 
+     if (mPluginV1_1 == NULL) {
+-        return ERROR_DRM_CANNOT_HANDLE;
++        // A drm@1.0 plugin has no session security level. Legacy Widevine
++        // reports the device level as the "securityLevel" property, and a
++        // session can't be more secure than the device, so use that.
++        String8 value;
++        if (getPropertyStringInternal(String8("securityLevel"), value) != OK) {
++            return ERROR_DRM_CANNOT_HANDLE;
++        }
++        if (value == "L1") {
++            *level = DrmPlugin::kSecurityLevelHwSecureAll;
++        } else if (value == "L2") {
++            *level = DrmPlugin::kSecurityLevelHwSecureCrypto;
++        } else if (value == "L3") {
++            *level = DrmPlugin::kSecurityLevelSwSecureCrypto;
++        } else {
++            return ERROR_DRM_CANNOT_HANDLE;
++        }
++        return OK;
+     }
+ 
+     *level = DrmPlugin::kSecurityLevelUnknown;
+-- 
+2.37.2
+

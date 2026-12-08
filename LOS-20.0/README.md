@@ -197,6 +197,15 @@ kernel feature. Grouped by the problem they solve:
   video 43.2 s; 4.6 s of dropped audio was filled. On 20.0 the foreground
   cgroup shares one weight among all its tasks, so load outside any app
   cgroup (adb shell) still starves the recorder whatever its nice value.
+- **Widevine security level** (`frameworks_av` 0049, ported from
+  LOS-24.0): the legacy Widevine plugin is a drm@1.0 plugin, which has no
+  session security level, and `MediaDrm.getSecurityLevel()` failed with
+  `ERROR_DRM_CANNOT_HANDLE`. ExoPlayer asks for it to choose a decoder.
+  For drm@1.0 plugins the framework now reports the device level from the
+  plugin's `securityLevel` property: a Widevine session reports
+  `SW_SECURE_CRYPTO` (L3). NPO Start can't be tested on 20.0 without Play
+  services: its PairIP check (`libpairipcore.so`) kills the app at
+  startup.
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder
