@@ -213,6 +213,18 @@ kernel feature. Grouped by the problem they solve:
   during 1080p playback. It now keeps freed memory for a second, as apps
   do: about 6 a second remain, and the main thread's CPU time went from
   10.3% to 7.4% of a core (the whole process from 16.8% to 12.9%).
+- **Audio lost or video stalled after a short sound** (`galaxys2-common`,
+  from LOS-24.0): the audio policy had two speaker outputs, "primary
+  output" and "low_latency", and each opened the one playback pcm device.
+  tinyalsa_audio drives a single output stream, so while one output was
+  active (until it went to standby about 3 s after its last sound) the
+  other failed with EBUSY on every write. A video started right after a
+  touch or wake-up sound lost its audio or stalled on its first frame, and
+  touch sounds during playback were silent. Everything now mixes in the
+  primary output. The audio HAL also closes and reopens the pcm device
+  after a failed write and waits as long as the buffer would have played,
+  so players that follow the audio clock don't race, and it no longer
+  crashes (double free of its mixer lists) when audioserver restarts.
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder
