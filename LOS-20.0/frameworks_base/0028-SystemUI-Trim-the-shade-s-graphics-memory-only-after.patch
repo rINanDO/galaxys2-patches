@@ -1,0 +1,82 @@
+From cbda9d5b8a84acc7cb7d68cb74425d6dcdaf6717 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Tue, 8 Dec 2026 22:20:25 +0100
+Subject: [PATCH 28/29] SystemUI: Trim the shade's graphics memory only after
+ it stays closed
+
+Every time the shade collapsed, makeExpandedInvisible() trimmed the
+memory of SystemUI's windows with TRIM_MEMORY_UI_HIDDEN. That drops the
+textures, glyphs and text layouts of the shade, so the next open has to
+rebuild them, and on a slow device the trim itself holds the main
+thread right after the close.
+
+Trim 10 s after the collapse instead, and not when the shade has been
+opened again by then. A shade that stays closed still gives its memory
+back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKRW6neAZHyrGxYYRYW
+Change-Id: I410b658475067f3098867bf1077c77189d5f50d9
+---
+ .../systemui/shade/ShadeControllerImpl.java   | 22 ++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
+index c1369935db54..16836b13461f 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/ShadeControllerImpl.java
+@@ -17,6 +17,8 @@
+ package com.android.systemui.shade;
+ 
+ import android.content.ComponentCallbacks2;
++import android.os.Handler;
++import android.os.Looper;
+ import android.util.Log;
+ import android.view.MotionEvent;
+ import android.view.ViewTreeObserver;
+@@ -62,6 +64,16 @@ public final class ShadeControllerImpl implements ShadeController {
+ 
+     private final ArrayList<Runnable> mPostCollapseRunnables = new ArrayList<>();
+ 
++    /**
++     * How long the shade has to stay closed before its graphics memory is trimmed. Trimming
++     * drops the textures and text layouts of the shade, so the next open has to rebuild them, and
++     * on slow devices the trim itself blocks the main thread right after the close.
++     */
++    private static final long TRIM_MEMORY_DELAY_MS = 10_000;
++
++    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
++    private final Runnable mTrimMemoryRunnable = this::trimMemoryIfStillHidden;
++
+     private boolean mExpandedVisible;
+ 
+     private NotificationPanelViewController mNotificationPanelViewController;
+@@ -249,6 +261,7 @@ public final class ShadeControllerImpl implements ShadeController {
+         }
+ 
+         mExpandedVisible = true;
++        mMainHandler.removeCallbacks(mTrimMemoryRunnable);
+ 
+         // Expand the window to encompass the full screen in anticipation of the drag.
+         // It's only possible to do atomically because the status bar is at the top of the screen!
+@@ -292,9 +305,16 @@ public final class ShadeControllerImpl implements ShadeController {
+                 mDisplayId,
+                 mNotificationPanelViewController.hideStatusBarIconsWhenExpanded() /* animate */);
+ 
++        // Trim only when the shade stays closed for a while: opening it again right away would
++        // have to rebuild everything the trim dropped.
++        mMainHandler.removeCallbacks(mTrimMemoryRunnable);
++        mMainHandler.postDelayed(mTrimMemoryRunnable, TRIM_MEMORY_DELAY_MS);
++    }
++
++    private void trimMemoryIfStillHidden() {
+         // Trimming will happen later if Keyguard is showing - doing it here might cause a jank in
+         // the bouncer appear animation.
+-        if (!mKeyguardStateController.isShowing()) {
++        if (!mExpandedVisible && !mKeyguardStateController.isShowing()) {
+             WindowManagerGlobal.getInstance().trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+         }
+     }
+-- 
+2.37.2
+

@@ -225,6 +225,17 @@ kernel feature. Grouped by the problem they solve:
   after a failed write and waits as long as the buffer would have played,
   so players that follow the audio clock don't race, and it no longer
   crashes (double free of its mixer lists) when audioserver restarts.
+- **Notification shade frames** (`frameworks_base` 0028-0029, ported from
+  LOS-24.0): SystemUI trims the shade's graphics memory 10 s after it
+  closes instead of right away, and not when it has been opened again
+  by then, so reopening it doesn't rebuild everything. With seconds in
+  the status bar clock, a new time of the same width only redraws the
+  clock instead of relayouting the whole shade every second. Opening and
+  closing the shade with seconds shown went from 33-38% to 27% janky
+  frames; without seconds the change is within the noise (26-29% before,
+  23-28% after). LOS-24.0's 0029 (startup timeout of a restarted
+  process) isn't needed: 20.0 has no bind timeout, and its start
+  timeout ends when the process attaches, within 100 ms here.
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder
