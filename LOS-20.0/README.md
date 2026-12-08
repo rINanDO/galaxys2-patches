@@ -457,6 +457,27 @@ phone.
   Aperture uses CameraX, which only allows preview + 480p recording on this
   LEGACY camera, and crashes in video mode if the camera2 shim offers
   1280x720 previews. Open Camera with the original camera API records 720p.
+- **Camera HAL** (`camera.smdk4210`, ported from LOS-24.0):
+  - **Preview stalls**: when the sensor stops sending frames after a mode
+    change, the HAL keeps waiting instead of ending the preview thread, and
+    a stop after a failed preview still frees the preview memory. Before,
+    the leaked mapping kept FIMC0 open and the camera could not be opened
+    again until a reboot ("Camera already in use").
+  - **Recording thread**: recording frames are taken from FIMC2 in their own
+    thread, with the capture time as timestamp, and the preview thread no
+    longer holds the recording lock while it polls. A 1080p recording no
+    longer freezes when the encoder holds every buffer, and frames are
+    evenly spaced. A buffer can't be queued twice. (The 24.0 commit passes
+    frames as native handles; 20.0 keeps the physical-address path.)
+  - **Preview frames** are copied to the window before FIMC0 gets the buffer
+    back, so the preview doesn't tear, and a frame is dropped instead of
+    crashing when the window has no buffer to give.
+  - **Frame rates**: fixed preview fps ranges are advertised and honoured,
+    and the rear camera offers 24 fps.
+  - **1080p**: the M5MO 1080p mode is only used for 1080p recording (720p is
+    wider and faster); after a 1080p recording the preview restarts at
+    720p, and zoom in 1080p is done by cropping in FIMC (up to 2.13x,
+    `persist.vendor.camera.fimc_zoom_max`).
 - **Sensors**: the sensors HAL in system_server can write the `enable` and
   `poll_delay` nodes of the gyro, light and proximity input devices
   (`sysfs_sensor` label, owned by system), so it can switch them on and set
