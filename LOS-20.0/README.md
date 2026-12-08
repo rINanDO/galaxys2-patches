@@ -186,6 +186,17 @@ kernel feature. Grouped by the problem they solve:
   surface dropped every buffer and the video froze while audio kept
   playing, e.g. a 360p video in NewPipe on rotation. The new surface now
   gets the size of the registered buffers.
+- **Audio shorter than video in loaded recordings** (`frameworks_av`
+  0047-0048, ported from LOS-24.0): the recorder looper and the audio
+  encoder's codec looper run at audio priority, since they take the
+  AudioSource lock that the AudioRecord callback needs. When AudioFlinger
+  still drops audio because the client didn't read in time (an overrun),
+  AudioSource fills the gap with silence for two seconds after the
+  overrun, so the audio track stays as long as the video. A 45 s 1080p
+  recording with two busy loops in the `top-app` cgroup: audio 43.3 s,
+  video 43.2 s; 4.6 s of dropped audio was filled. On 20.0 the foreground
+  cgroup shares one weight among all its tasks, so load outside any app
+  cgroup (adb shell) still starves the recorder whatever its nice value.
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder

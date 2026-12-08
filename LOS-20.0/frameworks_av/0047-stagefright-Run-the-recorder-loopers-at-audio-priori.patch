@@ -1,0 +1,88 @@
+From c182a4816529f76f6ca9a4777c8aecd711d5f3ee Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 23 Nov 2026 13:31:08 +0100
+Subject: [PATCH 47/48] stagefright: Run the recorder loopers at audio priority
+
+MediaCodecSource feeds its encoders on the recorder looper and the audio
+encoder's codec looper returns the AudioSource buffers; both take the
+AudioSource lock that its AudioRecord callback needs. They ran at the
+default priority, while camera recording keeps both cores of a dual-core
+device busy at higher priorities (camera, app, SurfaceFlinger). The
+callback then waited behind them for hundreds of milliseconds,
+AudioFlinger dropped audio (overruns) and the recorded audio track ended
+up seconds shorter than the video.
+
+Start the recorder looper and the codec looper of audio encoders at
+PRIORITY_AUDIO, like the puller looper already is.
+
+Tested on i9100 with two nice -10 busy loops during a 45 s 1080p
+recording: the audio track lost 17.1 s before and none afterwards.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I77c70320fda36d94cd52f0cc632417ac3dffcd1f
+---
+ .../StagefrightRecorder.cpp                     |  9 ++++++++-
+ media/libstagefright/MediaCodecSource.cpp       | 17 ++++++++++++-----
+ 2 files changed, 20 insertions(+), 6 deletions(-)
+
+diff --git a/media/libmediaplayerservice/StagefrightRecorder.cpp b/media/libmediaplayerservice/StagefrightRecorder.cpp
+index e5aa883ae2..1a02dfe087 100644
+--- a/media/libmediaplayerservice/StagefrightRecorder.cpp
++++ b/media/libmediaplayerservice/StagefrightRecorder.cpp
+@@ -236,9 +236,16 @@ void StagefrightRecorder::flushAndResetMetrics(bool reinitialize) {
+ status_t StagefrightRecorder::init() {
+     ALOGV("init");
+ 
++    // MediaCodecSource feeds its encoders on this looper and releases the
++    // AudioSource buffers here, which takes the lock the AudioRecord callback
++    // needs; at the default priority camera recording can starve it long
++    // enough for AudioFlinger to drop audio.
+     mLooper = new ALooper;
+     mLooper->setName("recorder_looper");
+-    mLooper->start();
++    mLooper->start(
++            false /* runOnCallingThread */,
++            false /* canCallJava */,
++            PRIORITY_AUDIO);
+ 
+     return OK;
+ }
+diff --git a/media/libstagefright/MediaCodecSource.cpp b/media/libstagefright/MediaCodecSource.cpp
+index b07f8f7b5e..3627de3680 100644
+--- a/media/libstagefright/MediaCodecSource.cpp
++++ b/media/libstagefright/MediaCodecSource.cpp
+@@ -502,18 +502,25 @@ status_t MediaCodecSource::initEncoder() {
+     mReflector = new AHandlerReflector<MediaCodecSource>(this);
+     mLooper->registerHandler(mReflector);
+ 
++    AString outputMIME;
++    CHECK(mOutputFormat->findString("mime", &outputMIME));
++    mIsVideo = outputMIME.startsWithIgnoreCase("video/");
++
++    // The audio encoder's looper returns the AudioSource buffers, which takes
++    // the AudioSource lock that its AudioRecord callback also needs. At the
++    // default priority it gets starved while camera recording keeps the CPU
++    // busy, the callback waits behind it and AudioFlinger drops audio.
+     mCodecLooper = new ALooper;
+     mCodecLooper->setName("codec_looper");
+-    mCodecLooper->start();
++    mCodecLooper->start(
++            false /* runOnCallingThread */,
++            false /* canCallJava */,
++            mIsVideo ? PRIORITY_DEFAULT : PRIORITY_AUDIO);
+ 
+     if (mFlags & FLAG_USE_SURFACE_INPUT) {
+         mOutputFormat->setInt32(KEY_CREATE_INPUT_SURFACE_SUSPENDED, 1);
+     }
+ 
+-    AString outputMIME;
+-    CHECK(mOutputFormat->findString("mime", &outputMIME));
+-    mIsVideo = outputMIME.startsWithIgnoreCase("video/");
+-
+     AString name;
+     status_t err = NO_INIT;
+     if (mOutputFormat->findString("testing-name", &name)) {
+-- 
+2.37.2
+
