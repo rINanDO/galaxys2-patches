@@ -206,6 +206,13 @@ kernel feature. Grouped by the problem they solve:
   `SW_SECURE_CRYPTO` (L3). NPO Start can't be tested on 20.0 without Play
   services: its PairIP check (`libpairipcore.so`) kills the app at
   startup.
+- **Allocator churn in SurfaceFlinger** (`frameworks_native` 0004, ported
+  from LOS-24.0): native processes run with a malloc decay time of 0, so
+  SurfaceFlinger's main thread gave every freed page back to the kernel
+  and mapped a fresh one (mmap + prctl + munmap) about 140 times a second
+  during 1080p playback. It now keeps freed memory for a second, as apps
+  do: about 6 a second remain, and the main thread's CPU time went from
+  10.3% to 7.4% of a core (the whole process from 16.8% to 12.9%).
 - **Audio HAL 2.0** (`frameworks_av` 0024, `hardware_interfaces`): the
   audio HAL 2.0 is brought back into libaudiohal, and the default audio
   service no longer loads the Bluetooth AIDL HAL or uses the binder

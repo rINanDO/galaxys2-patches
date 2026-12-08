@@ -1,0 +1,48 @@
+From 828299d41c151d6a9e9e29e7ddabadf5a70d4ad1 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Tue, 8 Dec 2026 18:08:42 +0100
+Subject: [PATCH] SurfaceFlinger: Keep freed memory for a second
+
+Native processes run with the allocator's default decay time of 0, so
+every free() of a page-sized buffer goes back to the kernel at once and
+the next malloc() maps, names and zeroes a fresh page. SurfaceFlinger's
+main thread did that about 140 times a second during 1080p video
+playback (mmap + prctl + munmap per page). Use a decay time of one
+second, as the Zygote sets for apps. About 6 a second remain, and the
+main thread's CPU time drops from 10.3% to 7.4% of one core.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKRW6neAZHyrGxYYRYW
+Change-Id: I5726d4f384a5869a06379e13efe734ba2a94cbab
+---
+ services/surfaceflinger/main_surfaceflinger.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/services/surfaceflinger/main_surfaceflinger.cpp b/services/surfaceflinger/main_surfaceflinger.cpp
+index ec180548e1..ac51230347 100644
+--- a/services/surfaceflinger/main_surfaceflinger.cpp
++++ b/services/surfaceflinger/main_surfaceflinger.cpp
+@@ -32,6 +32,7 @@
+ #include <configstore/Utils.h>
+ #include <displayservice/DisplayService.h>
+ #include <errno.h>
++#include <malloc.h>
+ #include <hidl/LegacySupport.h>
+ #include <processgroup/sched_policy.h>
+ #include "SurfaceFlinger.h"
+@@ -79,6 +80,12 @@ static void startDisplayService() {
+ int main(int, char**) {
+     signal(SIGPIPE, SIG_IGN);
+ 
++    // Composition allocates and frees page-sized buffers on every frame.
++    // With the native default decay time of 0, each free() goes back to
++    // the kernel at once and the next malloc() maps and zeroes a fresh
++    // page. Keep freed memory for a second, as apps do.
++    mallopt(M_DECAY_TIME, 1);
++
+     hardware::configureRpcThreadpool(1 /* maxThreads */,
+             false /* callerWillJoin */);
+ 
+-- 
+2.37.2
+
