@@ -227,6 +227,10 @@ kernel feature. Grouped by the problem they solve:
   shared user id get their app id only when they are attached to the shared
   user, and the SDK sandbox has no app storage to migrate. Both are no
   longer reported.
+- **Camera2 recording on FIMC** (`frameworks_base` 0027, ported from
+  LOS-24.0): the camera2 legacy shim renders video encoder surfaces as
+  BGRA, so the SEC encoder can convert them to NV12 on FIMC1 (which can't
+  read RGBA) instead of on the CPU.
 - **Assisted GPS** (`frameworks_base` 0026, ported from LOS-24.0): the GNSS
   gets its reference location only from the cell info list, which this RIL
   never fills: it predates `RIL_REQUEST_GET_CELL_INFO_LIST`. Without a
@@ -586,6 +590,18 @@ phone.
     default binder, so libpower couldn't find `ISystemSuspend` and the HAL
     got no wakelocks during a fix. It stays on `/dev/binder` now; the
     legacy GPS library doesn't use binder.
+  - *Video decoding on the CPU*: the OMX decoders convert their NV12T
+    output into the gralloc buffer on FIMC1 (`BOARD_USE_CSC_FIMC`) instead
+    of with NEON: the physical address lookup of the gralloc buffer, the
+    destination for libfimc and the tiled formats were fixed. FIMC1,
+    because the rear camera captures on FIMC0. A 1080p H.264 clip now
+    takes media.codec about 13% of the CPU.
+  - *Encoder colour conversion*: BGRA surface input (camera2 legacy shim)
+    is converted to NV12 on FIMC1, with NEON as the fallback.
+  - *Second 1080p decoder fails after start*: the H.264 decoder checks the
+    free MFC memory (kernel `IOCTL_MFC_GET_FREE_MEM`) when it is
+    configured, so Android can reclaim a decoder from a background app or
+    the app can fall back to the software decoder.
 
 ### WebView
 
