@@ -1113,6 +1113,55 @@ Known issues:
   A healthy board reads tens of kΩ. A reading of a few hundred Ω or less
   is a leak in the phone; a new battery or another ROM won't fix it.
 
+## Partition layout and REPIT
+
+LineageOS 24.0 needs a bigger system partition than the stock layout
+has. The layout these builds use, on a 16 GB S2:
+
+| Partition | Size | Notes |
+|---|---|---|
+| RECOVERY | 32 MiB | stock 8 MiB; TWRP 3.6.1 is 8.9 MB |
+| CACHE | 76 MiB | stock 100 MiB; RECOVERY grows into it |
+| FACTORYFS (system) | 2 GiB | stock 512 MiB |
+| DATAFS (data) | rest, 12.5 GiB | also holds internal storage |
+| UMS | 8 MiB | stock 11.5 GiB internal storage, unused now |
+| HIDDEN | 8 MiB | `/misc` and the Magisk ramdisk slot |
+
+EFS, the bootloader partitions, KERNEL and MODEM keep their stock size
+and place. Each release has two ways to get there:
+
+- `i9100-LOS-24.0.pit` for Odin (Re-Partition + PIT, with the TWRP tar in
+  the same run). This erases system, data, cache and internal storage.
+- `i9100-lanchon-repit-LOS-24.0.zip`, [Lanchon's REPIT](https://github.com/Lanchon/REPIT)
+  set up for this layout, built by `make-repit-zip.sh` in
+  `device/samsung/galaxys2-common/repit`. It resizes and moves the
+  partitions from TWRP and keeps system, data and recovery. It wipes
+  cache and UMS, so copy internal storage files off the phone first,
+  and data must be ext4 (REPIT can't resize f2fs). Copy the zip to `/tmp`
+  in TWRP's file manager and flash it from there; REPIT unmounts
+  everything and refuses to run from internal storage. Coming from the
+  stock layout it moves gigabytes of data, which takes long: keep the
+  phone on the charger.
+
+What the REPIT zip does differently from REPIT's own S2 package:
+
+- It also resizes RECOVERY and CACHE. REPIT leaves them alone because
+  moving MODEM might stop the modem from starting; here MODEM doesn't
+  move, only the border between RECOVERY and CACHE does.
+- It writes the new layout to the PIT as well. Samsung keeps the PIT at
+  sector 34 of the eMMC, right after the GPT. REPIT normally changes
+  only the GPT, which the kernel reads, so Odin went on flashing to the
+  old offsets. The zip checks the PIT before it changes anything and
+  only updates it when the partitions it doesn't touch match the GPT.
+- HIDDEN is raw. It keeps its contents (and Magisk) when it already has
+  the right size and place; when it shrinks, as from the stock 512 MiB
+  partition, it is zero-filled instead of formatted.
+
+The zip's name sets other sizes the REPIT way, e.g.
+`i9100-lanchon-repit-LOS-24.0-system=3G.zip`; `max` gives a partition
+the space that is left. On an 8 GB or 32 GB S2 data simply gets the rest
+of the eMMC, and the PIT follows. The log is in `/tmp/lanchon-repit.log`.
+
 ## Root with Magisk
 
 The S2 has no boot image: Android's ramdisk is built into the zImage, so

@@ -12,7 +12,8 @@
 #    as for the first release, which summarizes the whole port.
 # 2. Uploads the zip to it, with the Magisk installer and uninstaller zips
 #    made by make-magisk-zips.sh of the device tree, the MindTheGapps
-#    installer zip made by make-mindthegapps-zip.sh and the TWRP recovery tar
+#    installer zip made by make-mindthegapps-zip.sh, the REPIT zip made by
+#    make-repit-zip.sh and the TWRP recovery tar
 #    for Odin and the partition table (PIT) from recoveries/ of the source
 #    tree. When the release already
 #    has a file with the same name but other contents (a second build of the
@@ -54,6 +55,9 @@ MINDTHEGAPPS_ZIP = os.environ.get("MINDTHEGAPPS_ZIP_SCRIPT", os.path.join(
     HERE, "..", "..", "..", "..",
     "device", "samsung", "galaxys2-common", "mindthegapps",
     "make-mindthegapps-zip.sh"))
+REPIT_ZIP = os.environ.get("REPIT_ZIP_SCRIPT", os.path.join(
+    HERE, "..", "..", "..", "..",
+    "device", "samsung", "galaxys2-common", "repit", "make-repit-zip.sh"))
 TWRP_TAR = os.environ.get("TWRP_TAR", os.path.join(
     HERE, "..", "..", "..", "..", "recoveries", "twrp-3.6.1_9.0-i9100.tar"))
 PIT = os.environ.get("PIT_FILE", os.path.join(
@@ -118,12 +122,15 @@ def magisk_zips(outdir):
 
 
 def installer_zips(outdir):
-    """Builds the Magisk and MindTheGapps installer zips; returns their paths."""
-    if not os.path.exists(MINDTHEGAPPS_ZIP):
-        die(f"{MINDTHEGAPPS_ZIP} not found; set MINDTHEGAPPS_ZIP_SCRIPT")
-    out = subprocess.run([MINDTHEGAPPS_ZIP, outdir], check=True,
-                         capture_output=True, text=True).stdout
-    return magisk_zips(outdir) + out.split()
+    """Builds the Magisk, MindTheGapps and REPIT zips; returns their paths."""
+    zips = magisk_zips(outdir)
+    for script, var in ((MINDTHEGAPPS_ZIP, "MINDTHEGAPPS_ZIP_SCRIPT"),
+                        (REPIT_ZIP, "REPIT_ZIP_SCRIPT")):
+        if not os.path.exists(script):
+            die(f"{script} not found; set {var}")
+        zips += subprocess.run([script, outdir], check=True,
+                               capture_output=True, text=True).stdout.split()
+    return zips
 
 
 def upload_asset(token, rel, path, ctype="application/zip"):
@@ -229,6 +236,8 @@ modem and the bootloader partitions keep their stock size. Repartitioning \
 with it in Odin (Re-Partition + PIT) erases system, data, cache and internal \
 storage, so back up first; flash TWRP in the same Odin run and format \
 system, data and cache in TWRP afterwards.
+
+**Repartition without erasing:** `i9100-lanchon-repit-LOS-24.0.zip` is Lanchon's REPIT set up for this layout. Copy it to the phone, copy it to `/tmp` in TWRP's file manager and flash it from there: it resizes the partitions in place, keeps system, data and recovery, and writes the new layout to the phone's PIT too, so Odin flashes keep working. It wipes cache and the old internal storage partition (UMS), so copy files from internal storage to a PC or SD card first; data must be ext4, not f2fs. On a phone with the stock layout it moves a lot of data and takes a long time; keep it on the charger.
 
 **Magisk:** copy `i9100-magisk-installer.zip` from this release to the phone \
 next to a Magisk release APK (for example in `/sdcard/ROMS`) and flash it in \

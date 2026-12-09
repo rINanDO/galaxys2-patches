@@ -23,6 +23,11 @@ How the port works and how to build it is in the [README](README.md).
 - Updates: "Recent changes" in Settings → System → System updates opens
   the LineageOS 24.0 changelog and "View downloads" the latest release,
   now that the releases page also lists LineageOS 20.0 builds.
+- REPIT: `i9100-lanchon-repit-LOS-24.0.zip` is new in the release. It
+  repartitions a phone to this ROM's layout from TWRP without erasing
+  system and data, as an alternative to the PIT in Odin, and updates the
+  phone's PIT too. It wipes cache and the old internal storage partition.
+  The README's partition layout section explains how.
 
 ### 20261207 (7 December 2026)
 
