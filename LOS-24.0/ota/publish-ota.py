@@ -11,7 +11,8 @@
 #    notes/YYYYMMDD.md next to this script replaces the generated changes,
 #    as for the first release, which summarizes the whole port.
 # 2. Uploads the zip to it, with the Magisk installer and uninstaller zips
-#    made by make-magisk-zips.sh of the device tree and the TWRP recovery tar
+#    made by make-magisk-zips.sh of the device tree, the MindTheGapps
+#    installer zip made by make-mindthegapps-zip.sh and the TWRP recovery tar
 #    for Odin and the partition table (PIT) from recoveries/ of the source
 #    tree. When the release already
 #    has a file with the same name but other contents (a second build of the
@@ -49,6 +50,10 @@ UPLOADS = f"https://uploads.github.com/repos/{REPO}"
 MAGISK_ZIPS = os.environ.get("MAGISK_ZIPS_SCRIPT", os.path.join(
     HERE, "..", "..", "..", "..",
     "device", "samsung", "galaxys2-common", "magisk", "make-magisk-zips.sh"))
+MINDTHEGAPPS_ZIP = os.environ.get("MINDTHEGAPPS_ZIP_SCRIPT", os.path.join(
+    HERE, "..", "..", "..", "..",
+    "device", "samsung", "galaxys2-common", "mindthegapps",
+    "make-mindthegapps-zip.sh"))
 TWRP_TAR = os.environ.get("TWRP_TAR", os.path.join(
     HERE, "..", "..", "..", "..", "recoveries", "twrp-3.6.1_9.0-i9100.tar"))
 PIT = os.environ.get("PIT_FILE", os.path.join(
@@ -110,6 +115,15 @@ def magisk_zips(outdir):
     out = subprocess.run([MAGISK_ZIPS, outdir], check=True,
                          capture_output=True, text=True).stdout
     return out.split()
+
+
+def installer_zips(outdir):
+    """Builds the Magisk and MindTheGapps installer zips; returns their paths."""
+    if not os.path.exists(MINDTHEGAPPS_ZIP):
+        die(f"{MINDTHEGAPPS_ZIP} not found; set MINDTHEGAPPS_ZIP_SCRIPT")
+    out = subprocess.run([MINDTHEGAPPS_ZIP, outdir], check=True,
+                         capture_output=True, text=True).stdout
+    return magisk_zips(outdir) + out.split()
 
 
 def upload_asset(token, rel, path, ctype="application/zip"):
@@ -223,6 +237,12 @@ TWRP; `i9100-magisk-uninstaller.zip` removes Magisk again. Don't install \
 Magisk from the app. A ROM update turns Magisk off when the ramdisk changed; \
 flash the installer zip again.
 
+**Google apps:** these builds come without them, and on the S2's 1 GB of RAM \
+they cost about 100 MB more memory in use. To try them anyway, copy \
+`i9100-mindthegapps-installer.zip` from this release next to \
+`MindTheGapps-17.0.0-arm-*.zip` (the 32-bit arm package) and flash the \
+installer in TWRP, not the MindTheGapps zip itself. See the README for why.
+
 **sha256:** `{sha}`"""
 
 
@@ -288,7 +308,7 @@ def main():
     print(f"Notes:\n{notes}\n")
     if dry:
         with tempfile.TemporaryDirectory() as tmp:
-            zips = [os.path.basename(z) for z in magisk_zips(tmp)]
+            zips = [os.path.basename(z) for z in installer_zips(tmp)]
         zips += [os.path.basename(TWRP_TAR), os.path.basename(PIT)]
         print(f"Dry run: would also upload {', '.join(zips)}")
         print("Dry run: would create/update the release, upload the zip and push "
@@ -312,7 +332,7 @@ def main():
     upload_asset(token, rel, TWRP_TAR, "application/x-tar")
     upload_asset(token, rel, PIT, "application/octet-stream")
     with tempfile.TemporaryDirectory() as tmp:
-        for path in magisk_zips(tmp):
+        for path in installer_zips(tmp):
             upload_asset(token, rel, path)
 
     with open(JSON_FILE) as f:

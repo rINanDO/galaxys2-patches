@@ -17,6 +17,7 @@ PATCHED_REPOS=(
     "build/make                       build_make"
     "build/soong                      build_soong"
     "device/lineage/sepolicy          device_lineage_sepolicy"
+    "external/erofs-utils             external_erofs-utils"
     "external/perfetto                external_perfetto"
     "frameworks/av                    frameworks_av"
     "frameworks/base                  frameworks_base"

@@ -1,0 +1,69 @@
+From 9753a0f38c32e3fbd70bc1d5b36d7a1153c615cd Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 9 Dec 2026 10:18:32 +0100
+Subject: [PATCH] erofs-utils: Add a statically linked fsck.erofs
+
+A recovery based on an older Android can't run fsck.erofs.recovery, which
+is linked against this platform's libc. Add fsck.erofs.static, a static
+executable of the same sources that runs in any recovery, for example to
+extract an EROFS image (such as an APEX payload) on a kernel without
+EROFS support. It isn't installable, so it is built only on request, by
+its output path.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I45b96420dbcba3061f99687f3836d3f95e27dc20
+---
+ Android.bp | 39 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index 7ca293f..e3a057d 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -233,3 +233,42 @@ cc_binary {
+     recovery: true,
+     stem: "fsck.erofs",
+ }
++
++// Statically linked fsck.erofs for recoveries that can't run binaries linked
++// against this platform's libc (an older TWRP), e.g. to extract an EROFS image
++// on a kernel without EROFS. Built only on request (m fsck.erofs.static).
++cc_binary {
++    name: "fsck.erofs.static",
++    defaults: ["erofs-utils_export_defaults"],
++    installable: false,
++    static_executable: true,
++    cflags: [
++        "-include erofs-utils-version.h",
++    ],
++    local_include_dirs: [
++        "include",
++    ],
++    include_dirs: [
++        "external/e2fsprogs/lib/",
++    ],
++    generated_headers: ["erofs-utils-version.h"],
++    srcs: [
++        "lib/*.c",
++        "fsck/*.c",
++    ],
++    exclude_srcs: [
++        "lib/compressor_libdeflate.c",
++        "lib/compressor_libzstd.c",
++    ],
++    static_libs: [
++        "libbase",
++        "libcutils",
++        "libext2_uuid",
++        "liblog",
++        "liblz4",
++        "libselinux",
++        "libpcre2",
++        "libpackagelistparser",
++    ],
++    stl: "libc++_static",
++}
+-- 
+2.51.0
+

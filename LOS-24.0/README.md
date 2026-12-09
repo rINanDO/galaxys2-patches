@@ -1294,6 +1294,94 @@ Notes:
   needs root, and the ADB shell, in the Superuser tab first. Old root apps
   may also crash or hang when refused instead of reporting it.
 
+## Google apps
+
+The builds come without Google apps. Aurora Store, in the ROM, installs
+apps from the Play Store without a Google account. Google apps work, but
+they cost a lot on the S2's 1 GB of RAM; consider microG first (below).
+
+### MindTheGapps
+
+`MindTheGapps-17.0.0-arm-*.zip` (the 32-bit arm package) can't be flashed
+as is. Its installer fails on the S2 in several places:
+
+- It first tests the zip with `unzip -t`, which the BusyBox unzip of TWRP
+  3.6.1 doesn't have, and then reports "Package is corrupted! Aborting"
+  although the zip is fine.
+- It unpacks the whole package (about 690 MB) to `/tmp`, a RAM disk of
+  about 400 MB in TWRP.
+- It looks for the system partition as `/dev/block/bootdevice/by-name/system`
+  or in a `recovery.fstab` with the device in the first column; the S2's is
+  FACTORYFS, and TWRP's fstab lists the mount point first. It also reads
+  `ro.bionic.arch`, which TWRP doesn't set.
+- The full package doesn't fit on the 2 GiB system partition, which has
+  about 310 MB free.
+- Google Play services (`com.google.android.gms`) comes as an APEX module,
+  `com.google.android.gmssystem`, whose payload is an EROFS image. The
+  3.0 kernel has no EROFS (it arrived in 4.19), so apexd can't mount it
+  (`Mounting failed for package ...gmssystem.prodvic.apex: No such
+  device`). Play services is then missing and the Play Store doesn't
+  start. The ROM's own APEXes use ext4.
+
+`i9100-mindthegapps-installer.zip` from a release of this repository works
+around all of this. Copy it next to a MindTheGapps zip on the phone, for
+example in `/sdcard/ROMS`, and flash the installer zip in TWRP, not the
+MindTheGapps zip. It takes the newest `MindTheGapps-*-arm-*.zip` in its
+own folder and:
+
+1. unpacks it on `/data` instead of `/tmp`;
+2. leaves out the large optional apps so the rest fits: the Google app,
+   Speech Services, TalkBack, Google Restore, Digital Wellbeing, Google's
+   setup wizard, Family Link and the Android Auto stub (Speech Services
+   and the Google app can be installed from the Play Store later);
+3. unpacks the Play services APEX with a static `fsck.erofs` (in the zip)
+   and installs Play services as a plain privileged system app in
+   `/system/product/priv-app/PrebuiltGmsCoreVic`, with the APEX's
+   permission files in `/system/product/etc`;
+4. runs MindTheGapps' own installer with six lines changed: no `unzip -t`,
+   the folder unpacked above instead of `/tmp`, FACTORYFS as the system
+   partition, `arm` when `ro.bionic.arch` is empty, and cleaning up its
+   work folder. When a later MindTheGapps changes those lines, the zip
+   stops with "Unsupported MindTheGapps version" before it changes
+   anything.
+
+The MindTheGapps zip itself isn't changed. The installer zip holds only its
+script and `fsck.erofs`, so it works with later MindTheGapps releases as
+long as their installer keeps those lines. Afterwards about 13 MB is left
+free on system. MindTheGapps' addon.d script keeps the Google apps across
+ROM updates; if they are gone after one, flash the installer zip again.
+
+To build the zip (`fsck.erofs.static` comes from `external_erofs-utils`
+0001; it isn't installable, so it is built by its output path):
+
+```
+m out/soong/.intermediates/external/erofs-utils/fsck.erofs.static/android_arm_armv7-a-neon_cortex-a9/fsck.erofs.static
+device/samsung/galaxys2-common/mindthegapps/make-mindthegapps-zip.sh <output-dir>
+```
+
+Memory, measured with the Play Store open: 523 MB of the 850 MB in use and
+about 330 MB available (status "critical"), against 390 MB in use and
+475 MB available without Google apps. Play services (`gms`,
+`gms.persistent`, `gms.unstable`) stays at roughly 80-120 MB after the
+Play Store is closed. Fewer apps stay cached, so switching apps reloads
+them more often, and heavy apps such as games run out of memory sooner.
+The first start after flashing is slow and may show an ANR for Play
+services ("failed to complete startup") while it initializes.
+
+### microG
+
+LineageOS 24 has microG's restricted signature spoofing built in
+(`MicrogUtils` in frameworks/base): only `com.google.android.gms` and
+`com.android.vending` signed with microG's own key may present Google's
+signature, and only when they ask for it. It is compiled in on userdebug
+builds (`ANDROID_DEBUGGABLE`), which these builds are, and LineageOS also
+accepts microG as the network location provider. So microG needs nothing in
+the ROM: install microG Services and the microG Companion (from microg.org
+or microG's F-Droid repository) as normal apps, and use Aurora Store for
+apps. They share package names with Google's apps, so don't install them
+next to MindTheGapps. microG Services typically uses much less memory than
+Google Play services. Not yet tested on the S2.
+
 The 24.0 port started from the 23.2 one, where the ROM was in daily use;
 several sections above still describe that bring-up. See
 `../LOS-23.2/README.md` for 23.2's working features and known limitations.
