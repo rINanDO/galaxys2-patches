@@ -691,6 +691,13 @@ in patches. The main ones:
   kernel skipped the rest of the range. The CPU then kept running old
   instructions from its cache (SIGSEGV and "StackMap not found" aborts).
   The kernel now flushes page by page and maps each page first.
+- **Phone shown as unplugged while charging**: the MUIC can detect the
+  cable before the battery driver has registered its power supply. The
+  charger callback then failed, but the MUIC had already recorded the
+  cable, so later detections were ignored as duplicates and Android showed
+  the phone as unplugged until the cable was plugged in again. The cable
+  is now remembered and reported when the battery driver probes, as
+  Samsung already did for another board of the same family.
 
 ### Hardware (`hardware/samsung`)
 
@@ -966,6 +973,20 @@ each); Android kills those first when memory runs short.
 
 The changes and fixes in each build, newest first. Each build is named
 after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`.
+
+### 20261209 (9 December 2026)
+
+- Charging: the phone no longer shows as unplugged while it charges when
+  the cable was already plugged in at boot; before, it took unplugging
+  and plugging in the cable again.
+- Google apps: `i9100-mindthegapps-installer.zip` is new in the release.
+  It installs MindTheGapps from TWRP, which MindTheGapps' own installer
+  can't do on the S2, and installs Google Play services as a normal
+  system app, because the S2's kernel can't load it in the form
+  MindTheGapps ships it. See [Google apps](#google-apps).
+- Updates: "Recent changes" in Settings → System → System updates opens
+  this changelog and "View downloads" the latest release, now that the
+  releases page also lists LineageOS 20.0 builds.
 
 ### 20261207 (7 December 2026)
 
