@@ -1230,8 +1230,13 @@ about 330 MB available (status "critical"), against 390 MB in use and
 `gms.persistent`, `gms.unstable`) stays at roughly 80-120 MB after the
 Play Store is closed. Fewer apps stay cached, so switching apps reloads
 them more often, and heavy apps such as games run out of memory sooner.
-The first start after flashing is slow and may show an ANR for Play
-services ("failed to complete startup") while it initializes.
+The first start after flashing is slow: for about half an hour the Play
+Store updates itself (the one in MindTheGapps is older) and Play services
+sets itself up, together with up to 90% CPU, heavy storage I/O and swap
+(load above 40). Apps react slowly and ANRs appear, for Play services
+("failed to complete startup") and for System UI; "Wait" lets them go
+on. Leave the phone on the charger and on Wi-Fi until it calms down; this
+happens once.
 
 ### microG
 

@@ -242,6 +242,15 @@ they cost about 100 MB more memory in use. To try them anyway, copy \
 `MindTheGapps-17.0.0-arm-*.zip` (the 32-bit arm package) and flash the \
 installer in TWRP, not the MindTheGapps zip itself. See the README for why.
 
+After installing Google apps, leave the phone on the charger and on Wi-Fi \
+for about half an hour. In that time the Play Store updates itself and Play \
+services sets itself up, which keeps the phone so busy that it reacts slowly \
+and can show "isn't responding" messages, also for System UI: choose \
+**Wait**. This happens once; afterwards the phone runs normally. A ROM update \
+keeps the Google apps from build 20261209 on; if they are gone after an \
+update anyway (Play services stops, apps like YouTube don't start), flash \
+the installer zip again.
+
 **sha256:** `{sha}`"""
 
 
