@@ -92,6 +92,8 @@ Notes:
   server, which no longer serves 20.0 or the i9100. The first build with
   it has to be installed by hand.
 - The update is installed by TWRP (see `bootable_recovery` 0001 below).
+- A ROM update can turn Magisk off (see "Root with Magisk"); flash the
+  installer zip again after the update.
 
 ## Cleaning up
 
@@ -759,6 +761,52 @@ preloads about 10 MB more, which every app shares. Each version also
 caches its own set of background processes (on 24.0 Health Connect,
 Photo Picker, OnDevicePersonalization and Managed Provisioning, 5-6 MB
 each); Android kills those first when memory runs short.
+
+## Root with Magisk
+
+The S2 has no boot image: Android's ramdisk is built into the zImage, so
+Magisk can't patch it in place. Instead, the kernel's stage 1 init boots a
+ramdisk from a slot on the HIDDEN partition when the slot holds a valid
+copy of its own ramdisk, and a TWRP zip writes the Magisk-patched copy
+there. The KERNEL partition isn't touched. This works the same as on
+LOS-24.0, with the same zips.
+
+1. Download `i9100-magisk-installer.zip` and `i9100-magisk-uninstaller.zip`
+   from a LOS-24.0 release of this repository, or build them. They hold
+   only the install script and work with any Magisk release:
+
+   ```
+   device/samsung/galaxys2-common/magisk/make-magisk-zips.sh <output-dir>
+   ```
+
+   Copy them to a folder on the phone together with a Magisk release APK,
+   for example `/sdcard1/ROMS/Magisk/`.
+2. Boot TWRP (`adb reboot recovery`) and flash the installer zip. It
+   installs the newest `Magisk*.apk` in its own folder (by the APK's
+   version code; a sideloaded zip searches `/sdcard1/ROMS/Magisk`,
+   `/sdcard/ROMS` and `/sdcard/Download`), lets Magisk's own script patch
+   the stock ramdisk that stage 1 left at `/.stock-boot.cpio`, and writes
+   the result to the slot. Magisk's "Unable to find preinit dir" there is
+   harmless: in Android it finds `/data/adb`.
+3. Boot Android and install the Magisk APK, or use `adb install`.
+
+Notes:
+
+- Don't use Install or Reinstall for Magisk in the app: it would patch the
+  KERNEL partition. To update Magisk, put the new APK next to the
+  installer zip on the phone and flash the zip again.
+- A ROM build with a different ramdisk turns the slot off by itself (it was
+  made from another ramdisk) and boots without Magisk; flash the installer
+  zip again. Builds with the same ramdisk keep Magisk.
+- The uninstaller zip clears the slot and removes Magisk from `/data/adb`,
+  including the list of apps allowed root.
+- Magisk 31.1 and later don't ask for root with a popup: `su` from an app
+  that isn't in the Superuser tab is refused. Add every app that needs
+  root, and the ADB shell, in the Superuser tab first.
+
+Tested with Magisk 31.1: install, `su` from the ADB shell (root in the
+`magisk` context, SELinux enforcing), a reboot, the uninstaller and a
+second install.
 
 ## Changelog
 
