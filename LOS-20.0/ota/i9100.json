@@ -1,3 +1,13 @@
 {
-  "response": []
+  "response": [
+    {
+      "datetime": 1796796241,
+      "filename": "lineage-20.0-20261209-UNOFFICIAL-i9100.zip",
+      "id": "29e090528e28f5a80d96c5669a903c1999dbc5f1e8662799bf3a51808a726fa1",
+      "romtype": "UNOFFICIAL",
+      "size": 552351252,
+      "url": "https://github.com/rINanDO/galaxys2-patches/releases/download/lineage-20.0-20261209/lineage-20.0-20261209-UNOFFICIAL-i9100.zip",
+      "version": "20.0"
+    }
+  ]
 }
