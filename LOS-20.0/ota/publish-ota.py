@@ -9,10 +9,15 @@
 #    release, whose Updater links to releases/latest. Its notes are the changelog entries in ../README.md of all builds since
 #    the previous release (the newest older build in i9100.json), grouped
 #    by topic, followed by an install note and the zip's sha256. A file
-#    notes/YYYYMMDD.md next to this script replaces the generated changes.
-# 2. Uploads the zip to it. When the release already has a zip with the
-#    same name but other contents (a second build of the same day), the old
-#    zip is replaced.
+#    notes/YYYYMMDD.md next to this script replaces the generated changes;
+#    for the first release, notes/first.md summarizes the whole port.
+# 2. Uploads the zip to it, with the Magisk installer and uninstaller zips
+#    made by make-magisk-zips.sh of the device tree and the TWRP recovery tar
+#    for Odin and the partition table (PIT) from recoveries/ of the source
+#    tree; these are the same files as on the LOS-24.0 releases. When the
+#    release already has a file with the same name but other contents (a
+#    second build of the same day, a changed installer), the old file is
+#    replaced.
 # 3. Adds the build to i9100.json next to this script, commits that file and
 #    pushes it. The Updater on the phone reads it from GitHub through the
 #    lineage.updater.uri property of the device tree. The LineageOS 20.0
@@ -31,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,6 +50,15 @@ JSON_FILE = os.path.join(HERE, f"{DEVICE}.json")
 API = f"https://api.github.com/repos/{REPO}"
 UPLOADS = f"https://uploads.github.com/repos/{REPO}"
 VERSION = "20.0"
+# galaxys2-patches sits in patches/ of the source tree; the TWRP tar and the
+# PIT are the ones the LOS-24.0 releases carry, the layout both versions use
+MAGISK_ZIPS = os.environ.get("MAGISK_ZIPS_SCRIPT", os.path.join(
+    HERE, "..", "..", "..", "..",
+    "device", "samsung", "galaxys2-common", "magisk", "make-magisk-zips.sh"))
+TWRP_TAR = os.environ.get("TWRP_TAR", os.path.join(
+    HERE, "..", "..", "..", "..", "recoveries", "twrp-3.6.1_9.0-i9100.tar"))
+PIT = os.environ.get("PIT_FILE", os.path.join(
+    HERE, "..", "..", "..", "..", "recoveries", "i9100-LOS-24.0.pit"))
 
 
 def die(msg):
@@ -140,6 +155,15 @@ def flatten(bullet):
                      [f"  - {' '.join(p.split())}" for p in parts[1:]])
 
 
+def magisk_zips(outdir):
+    """Builds the Magisk installer and uninstaller zips; returns their paths."""
+    if not os.path.exists(MAGISK_ZIPS):
+        die(f"{MAGISK_ZIPS} not found; set MAGISK_ZIPS_SCRIPT")
+    out = subprocess.run([MAGISK_ZIPS, outdir], check=True,
+                         capture_output=True, text=True).stdout
+    return out.split()
+
+
 def read_builds():
     with open(JSON_FILE) as f:
         return json.load(f)["response"]
@@ -194,6 +218,23 @@ System updates on a build that already gets OTA updates. This is \
 LineageOS 20.0 (Android 13); the LineageOS 24.0 builds are separate \
 releases, and neither one's Updater offers the other's builds.
 
+**TWRP:** `{os.path.basename(TWRP_TAR)}` is TWRP 3.6.1 for the i9100; flash \
+it with Odin (PDA/AP slot). It holds only `recovery.img`.
+
+**Partition table:** `{os.path.basename(PIT)}` is the layout these builds use on \
+a 16 GB S2 (the same as LineageOS 24.0): system (FACTORYFS) 2 GiB, recovery \
+32 MiB, cache 76 MiB, data 12.5 GiB, which also holds internal storage (UMS \
+shrinks to 8 MiB); EFS, modem and the bootloader partitions keep their stock \
+size. Repartitioning with it in Odin (Re-Partition + PIT) erases system, data, \
+cache and internal storage, so back up first; flash TWRP in the same Odin run \
+and format system, data and cache in TWRP afterwards.
+
+**Magisk:** copy `i9100-magisk-installer.zip` from this release to the phone \
+next to a Magisk release APK (for example in `/sdcard/ROMS`) and flash it in \
+TWRP; `i9100-magisk-uninstaller.zip` removes Magisk again. Don't install \
+Magisk from the app. A ROM update turns Magisk off when the ramdisk changed; \
+flash the installer zip again.
+
 **sha256:** `{sha}`"""
 
 
@@ -209,6 +250,9 @@ def main():
     if not m:
         die(f"{name}: expected lineage-<version>-<date>-<type>-{DEVICE}.zip")
     version, date, rtype = m.groups()
+    for path, var in ((TWRP_TAR, "TWRP_TAR"), (PIT, "PIT_FILE")):
+        if not os.path.exists(path):
+            die(f"{path} not found; set {var}")
     if version != VERSION:
         die(f"{name} is not a LineageOS {VERSION} build; publish it with "
             f"LOS-{version}/ota/publish-ota.py")
@@ -229,6 +273,8 @@ def main():
     sha = sha256sum(zpath)
     prev = previous_release(date)
     custom = os.path.join(HERE, "notes", f"{date}.md")
+    if not os.path.exists(custom) and prev is None:
+        custom = os.path.join(HERE, "notes", "first.md")
     if os.path.exists(custom):
         with open(custom) as f:
             notes = release_notes(None, f.read().strip(), name, sha)
@@ -256,6 +302,10 @@ def main():
         print("Dry run: would create/update the release, upload the zip and push "
               f"this entry to {os.path.relpath(JSON_FILE)}:")
         print(json.dumps(entry, indent=2))
+        with tempfile.TemporaryDirectory() as tmp:
+            zips = [os.path.basename(z) for z in magisk_zips(tmp)]
+        zips += [os.path.basename(TWRP_TAR), os.path.basename(PIT)]
+        print(f"Dry run: would also upload {', '.join(zips)}")
         return
 
     token = github_token()
@@ -273,6 +323,11 @@ def main():
         print(f"Release {tag} exists; updated its notes")
 
     upload_asset(token, rel, zpath)
+    upload_asset(token, rel, TWRP_TAR, "application/x-tar")
+    upload_asset(token, rel, PIT, "application/octet-stream")
+    with tempfile.TemporaryDirectory() as tmp:
+        for path in magisk_zips(tmp):
+            upload_asset(token, rel, path)
 
     builds = [b for b in read_builds() if b["filename"] != name]
     builds.append(entry)

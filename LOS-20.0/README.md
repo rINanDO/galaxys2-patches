@@ -62,11 +62,16 @@ patches/galaxys2-patches/LOS-20.0/ota/publish-ota.py \
 ```
 
 The script creates the GitHub release `lineage-20.0-<date>` and uploads
-the zip. The release notes list the changelog entries of all builds
+the zip, the Magisk installer and uninstaller zips (built with
+`make-magisk-zips.sh` of `galaxys2-common`), and the TWRP tar and the
+partition table (PIT) from `recoveries/` of the source tree. These are the
+same files as on the LOS-24.0 releases: both versions use the same TWRP
+and partition layout. The release notes list the changelog entries of all builds
 since the previous release, grouped by topic (the text before the first
 colon of each entry, like `Kernel`), followed by an install note and the
 zip's sha256. A file `ota/notes/<date>.md` replaces the list for that
-release. The script then adds the build to `ota/i9100.json` and commits
+release; the first release uses `ota/notes/first.md`, a summary of the
+whole port. The script then adds the build to `ota/i9100.json` and commits
 and pushes that file. A second build of the same day replaces the zip in
 its release. It refuses a zip whose build date doesn't match its name:
 the older zip names in `out/` are hard links to the newest build.
