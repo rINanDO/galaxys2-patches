@@ -465,10 +465,16 @@ on.
   The kernel is LZMA-compressed; `lzma` comes from
   `prebuilts/tools-lineage`. The LOS-20.0 `vendor_lineage` 0003-0006 are
   replaced by Soong config variables (see above).
-- **Smaller fixes** (`system_libhwbinder`, `system_core` 0006):
+- **Smaller fixes** (`system_libhwbinder`, `system_core` 0006,
+  `vendor_lineage` 0005):
   - libhwbinder logs an error instead of aborting when a process shrinks its
     thread pool, as `libbinder` does (`frameworks_native` 0001);
-  - in the off-mode charger, the home button also wakes the screen.
+  - in the off-mode charger, the home button also wakes the screen;
+  - ROM updates keep what `addon.d` scripts back up, like Google apps
+    (`vendor_lineage` 0005): `backuptool.sh` looked for the LineageOS
+    version in `/product/etc/build.prop`, but TWRP 3.6.1 (Android 9) has
+    no `/product`, so it skipped the backup and restore. It now looks in
+    the product folder of system then.
 - **Legacy kernel fixes** (`system_memory_lmkd`, `frameworks_base` 0013,
   `system_core` 0007):
   - lmkd no longer exits at every boot: with the kernel's low memory

@@ -1,0 +1,39 @@
+From 7970e833017ff09be66c00349ddaf5c591185a2f Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 9 Dec 2026 17:06:26 +0100
+Subject: [PATCH] backuptool: Use the product folder in system when /product is
+ missing
+
+Recoveries older than Android 10, like TWRP 3.6.1 for the i9100, have no
+/product at all. check_prereq() then looked for the LineageOS version in
+/product/etc/build.prop, which doesn't exist, refused to back up and
+restore, and a ROM update removed everything installed through addon.d,
+like Google apps. Look in $S/product then, as when /product is a
+symlink.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I5b016b5ddebc1cbe285aef78fb45ab2398d904bf
+---
+ prebuilt/common/bin/backuptool.sh | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/prebuilt/common/bin/backuptool.sh b/prebuilt/common/bin/backuptool.sh
+index 1d6e5edf..bfe49a18 100755
+--- a/prebuilt/common/bin/backuptool.sh
++++ b/prebuilt/common/bin/backuptool.sh
+@@ -45,8 +45,9 @@ restore_addon_d() {
+ check_prereq() {
+ 
+ P=/product
+-if [ -L $P ]; then
+-   # If symlink, assume no product partition exists, so access via $S(ystem)
++if [ -L $P ] || [ ! -d $P ]; then
++   # If symlink, assume no product partition exists, so access via $S(ystem).
++   # Recoveries older than Android 10 have no /product at all.
+    P=$S/product
+ fi
+ 
+-- 
+2.51.0
+

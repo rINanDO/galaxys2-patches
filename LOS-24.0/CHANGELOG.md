@@ -15,6 +15,11 @@ How the port works and how to build it is in the [README](README.md).
   can't do on the S2, and installs Google Play services as a normal
   system app, because the S2's kernel can't load it in the form
   MindTheGapps ships it. The README's Google apps section explains how.
+- Updates: a ROM update keeps Google apps and other add-ons that back
+  themselves up through `addon.d`. The backup script looked for the
+  LineageOS version in a folder that TWRP 3.6.1 doesn't have, and
+  skipped the backup, so Google Play services lost its system rights
+  and apps that need it, like YouTube, hung at start.
 - Updates: "Recent changes" in Settings → System → System updates opens
   the LineageOS 24.0 changelog and "View downloads" the latest release,
   now that the releases page also lists LineageOS 20.0 builds.
