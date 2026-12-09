@@ -1,0 +1,167 @@
+# Changelog: LineageOS 24.0 for the Galaxy S2 (i9100)
+
+The changes and fixes in each build, newest first. Each build is named
+after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
+on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
+How the port works and how to build it is in the [README](README.md).
+
+### 20261209 (9 December 2026)
+
+- Charging: the phone no longer shows as unplugged while it charges when
+  the cable was already plugged in at boot; before, it took unplugging
+  and plugging in the cable again.
+- GApps: `i9100-mindthegapps-installer.zip` is new in the release. It
+  installs MindTheGapps from TWRP, which MindTheGapps' own installer
+  can't do on the S2, and installs Google Play services as a normal
+  system app, because the S2's kernel can't load it in the form
+  MindTheGapps ships it. The README's Google apps section explains how.
+- Updates: "Recent changes" in Settings → System → System updates opens
+  the LineageOS 24.0 changelog and "View downloads" the latest release,
+  now that the releases page also lists LineageOS 20.0 builds.
+
+### 20261207 (7 December 2026)
+
+- Gestures: fast swipes no longer snap back. A quick swipe up opens the
+  app drawer and a quick swipe down opens the notification shade, where
+  before they opened partly and fell back.
+- Navigation: a new install starts with 3-button navigation instead of
+  gestures, so scrolling up from near the bottom of the screen no longer
+  opens the recent apps. The hardware keys work as before. Phones that
+  are already set up keep their navigation mode: switch to 3-button
+  navigation in Settings → System → Gestures → System navigation.
+
+### 20261204 (4 December 2026)
+
+- Battery: apps lose their network in the background, in Doze and in
+  App Standby, as on other Android 16 phones. These restrictions did
+  nothing on this kernel, so an app could keep a connection open with
+  the screen off and wake the phone for every packet. Apps are told they
+  are blocked, their open connections are closed at once and their DNS
+  lookups fail without going out.
+- Statistics: traffic is counted per app and per network again, so
+  Settings shows data usage.
+- Updater: a downloaded update is installed in TWRP. Before, the phone
+  rebooted into TWRP without installing it. A phone on an older build
+  installs this build by hand once (in TWRP, the downloaded zip is in
+  `/data/lineageos_updates`); later updates install by themselves.
+- Updater: "Recent changes" and "View downloads" open the GitHub
+  releases page, which has the changelogs, instead of the LineageOS
+  website.
+
+### 20261203 (3 December 2026)
+
+- USB: keyboards and mice work through an OTG adapter with a built-in
+  hub. The OTG host driver never sent the split transactions a hub needs
+  for low- and full-speed devices, so only USB sticks worked; it now does
+  (tested with a Trust and a Dell keyboard and a Dell mouse). A hub
+  plugged in empty no longer drops off after 2 s, so a device can be
+  plugged into it later.
+- USB: Ctrl-Alt-Del on a USB keyboard no longer restarts the phone at
+  once.
+- Wi-Fi: after a short loss of the router, Wi-Fi could stay connected
+  without internet until it was turned off and on. It reconnects in
+  place and the new connection lost its routes in a race with clearing
+  the old address (about 1 in 7 forced router losses before, 0 in 8 with
+  the fix).
+- Graphics: fixed a crash in the Mali driver's uniform lookup that could
+  restart SurfaceFlinger (the screen) during boot or crash an app's
+  rendering. It read past the end of a shader variable name.
+
+### 20261202 (2 December 2026)
+
+- Display: auto-brightness is about twice as bright indoors. Its nits
+  table described a different panel; it now uses the ld9040's real
+  candela steps (30-300 cd/m2), so in a normal room the screen gets
+  about 70-100 cd/m2 instead of 40.
+- Display: LiveDisplay's adaptive backlight (the panel's ACL, which
+  dims bright and white screens from 70 cd/m2 up) is off by default.
+- FM radio: the LineageOS FM Radio app works with the Si4709 tuner,
+  through wired headphones as the antenna, with RDS station name and
+  radio text. Its sound plays like media, so the volume keys and the
+  speaker work.
+- Apps: NewPipe 0.29.3 and Aurora Store 4.8.5 are included, as the
+  official signed releases, so a copy installed from the same source
+  counts as an update and both keep updating themselves.
+
+### 20261201 (1 December 2026)
+
+- Sensors: the accelerometer runs at the rate the apps ask for instead
+  of always about 94 Hz. With the screen on, auto-rotate alone now gets
+  about 14 readings a second; in a game whose ad libraries watch the
+  sensors, system_server's real-time sensor thread uses about 4.5x less
+  CPU (1390 -> 310 ms per 30 s).
+
+### 20261130 (30 November 2026)
+
+- Notification shade: opening it is smoother. The median frame went
+  from about 55 to 36 ms and janky frames from about 55% to 40%; it
+  still doesn't reach 60 fps.
+  - SystemUI no longer drops the shade's graphics memory right after
+    every close, only when it stays closed for 10 s.
+  - The GPU clock now goes from 100 straight to 267 MHz when the GPU
+    gets busy and steps down later; before, a short animation never got
+    past 160 MHz.
+  - With seconds shown, the status bar clock no longer re-measures the
+    whole shade every second; a new time of the same width only redraws.
+  - The shade goes on its own display window instead of being copied
+    into the framebuffer by SurfaceFlinger with the GPU on every frame
+    (libhwc); SurfaceFlinger uses about 20% less CPU while it moves.
+  - The wallpaper no longer zooms while the shade opens or an app
+    launches, so it can stay on a display window too.
+- SystemUI no longer runs a full garbage collection after every shade
+  close (about 0.7 s of CPU each time, right as you return to the app).
+  Persistent processes count as foreground for the garbage collector
+  again.
+- Kernel: the GPU clock and voltage controls
+  (`/sys/class/misc/gpu_{clock,voltage}_control`) wrote past the 4210's
+  3-step DVFS table and were world-writable; they now use the real
+  table size and are root-only.
+
+- GPS: assisted GPS works. The GNSS HAL may resolve host names, and it
+  gets the registered cell as reference location, so the SiRF library
+  asks `supl.google.com` for assistance data. A cold start gets a fix in
+  about 20 s instead of about 150 s.
+- USB host: the modem's internal USB bus is hidden from apps again. The
+  overlay still used the pre-Android 11 name `config_usbHostBlacklist`.
+- Camera: zoom works again after a 1080p recording. The M5MO ignores zoom
+  while it outputs 1080p, and Open Camera doesn't restart the preview after
+  recording, so the camera HAL now restarts it at 720p itself.
+- Camera: zoom works during 1080p recording, up to 2.13×. The M5MO
+  ignores its own zoom at 1080p, so the FIMC scaler now crops the middle
+  of the frame and scales it back up (kernel and camera HAL). 2.13× keeps
+  30 fps without dropped frames; above about 2.5× FIMC can't keep up, so
+  the kernel refuses more than 2.4×. Above 1.5× a 720p recording, zoomed
+  by the camera itself, keeps more detail.
+- Wi-Fi: verbose logging is no longer forced on in these userdebug
+  builds; it follows the developer option again. It logged several lines
+  a second.
+
+### 20261129 (29 November 2026)
+
+- Updater: new builds show up in Settings → System → System updates,
+  from the GitHub releases of this repository. Install this build by
+  hand; later builds can come through the Updater.
+- Updater: the System updates page no longer takes seconds per frame.
+
+### 20261128 (28 November 2026)
+
+- Kernel: no more complete freezes from an ashmem deadlock, seen while
+  starting playback in DS audio under memory pressure.
+- Kernel (second build of 28 November, same zip name): apps no longer
+  crash at random while their code is JIT-compiled, seen in Netflix
+  right after it was installed.
+
+### 20261127 (27 November 2026)
+
+- Kernel: SD cards mount again. The FAT driver now accepts vold's
+  `time_offset=` option, and file times use the device's time zone.
+
+### 20261126 (26 November 2026)
+
+- Kernel: the lowmemorykiller kills cached apps instead of letting them
+  thrash in zram, which caused multi-second freezes and input ANRs.
+- Kernel: no more freezes and swapping during video playback when the
+  contiguous ION heap is full (gralloc's fallback no longer wakes kswapd
+  for 1 MB and 64 KB chunks).
+- `frameworks_av` 0022: Widevine content plays in ExoPlayer apps; NPO
+  Start no longer stops after the ad with error 35000.

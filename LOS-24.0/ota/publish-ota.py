@@ -5,7 +5,7 @@
 # Usage: ./publish-ota.py [--dry-run] <lineage-24.0-YYYYMMDD-UNOFFICIAL-i9100.zip>
 #
 # 1. Creates the GitHub release lineage-24.0-YYYYMMDD in galaxys2-patches,
-#    Its notes are the changelog entries in ../README.md of all builds since
+#    Its notes are the entries in ../CHANGELOG.md of all builds since
 #    the previous release (the newest older build in i9100.json), grouped
 #    by topic, followed by an install note and the zip's sha256. A file
 #    notes/YYYYMMDD.md next to this script replaces the generated changes,
@@ -42,7 +42,7 @@ import zipfile
 REPO = "rINanDO/galaxys2-patches"
 DEVICE = "i9100"
 HERE = os.path.dirname(os.path.abspath(__file__))
-README = os.path.join(HERE, "..", "README.md")
+CHANGELOG = os.path.join(HERE, "..", "CHANGELOG.md")
 JSON_FILE = os.path.join(HERE, f"{DEVICE}.json")
 API = f"https://api.github.com/repos/{REPO}"
 UPLOADS = f"https://uploads.github.com/repos/{REPO}"
@@ -149,18 +149,17 @@ def upload_asset(token, rel, path, ctype="application/zip"):
 
 
 def changelog_builds():
-    """{date: [bullet, ...]} from the README's changelog, one line per bullet
-    plus one per nested bullet."""
-    with open(README) as f:
+    """{date: [bullet, ...]} from CHANGELOG.md, one line per bullet plus one
+    per nested bullet."""
+    with open(CHANGELOG) as f:
         text = f.read()
-    m = re.search(r"^## Changelog\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if not m:
-        die("no '## Changelog' section in the README")
     builds = {}
-    for sec in re.finditer(r"^### (\d{8})\b.*?\n(.*?)(?=^### |\Z)",
-                           m.group(1), re.M | re.S):
+    for sec in re.finditer(r"^### (\d{8})\b.*?\n(.*?)(?=^##+ |\Z)",
+                           text, re.M | re.S):
         bullets = re.split(r"^- ", sec.group(2).strip(), flags=re.M)
         builds[sec.group(1)] = [flatten(b) for b in bullets if b.strip()]
+    if not builds:
+        die("no '### <date>' entries in CHANGELOG.md")
     return builds
 
 
@@ -186,7 +185,7 @@ def changes_since(prev, date):
     grouped by their topic (the text before the first colon)."""
     builds = changelog_builds()
     if date not in builds:
-        die(f"no '### {date}' entry in the README's changelog; add it first")
+        die(f"no '### {date}' entry in CHANGELOG.md; add it first")
     topics = {}
     for d in sorted(builds):
         if (prev is None or d > prev) and d <= date:
