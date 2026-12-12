@@ -1,0 +1,43 @@
+From 709bc50d0c5f46b0757546d995a939ff8ba17dbf Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Sat, 12 Dec 2026 23:09:53 +0100
+Subject: [PATCH] Wifi: Tell the mode managers of destroyed ifaces without a
+ vendor HAL
+
+On a device without a vendor Wi-Fi HAL there is no concurrency: starting
+a hotspot tears down the client iface, and the code says it simulates
+HalDeviceManager by triggering the destroy listener. onInterfaceDestroyed()
+only called that listener while the vendor HAL is ready, to leave a HAL
+crash to the crash recovery, so without a HAL it was never called. The
+client mode manager stayed around without an iface, and when the hotspot
+stopped ActiveModeWarden saw a mode manager left and didn't start client
+mode again: Wi-Fi only came back after turning it off and on.
+
+Also call the listener when the vendor HAL is not supported at all.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I1ae07f2e810db4656a29daac3f53af41ab2f83e9
+---
+ service/java/com/android/server/wifi/WifiNative.java | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/service/java/com/android/server/wifi/WifiNative.java b/service/java/com/android/server/wifi/WifiNative.java
+index e2f6205fe5..9fbd49328a 100644
+--- a/service/java/com/android/server/wifi/WifiNative.java
++++ b/service/java/com/android/server/wifi/WifiNative.java
+@@ -985,8 +985,9 @@ public class WifiNative {
+             }
+             // Invoke the external callback only if the iface was not destroyed because of vendor
+             // HAL crash. In case of vendor HAL crash, let the crash recovery destroy the mode
+-            // managers.
+-            if (mWifiVendorHal.isVendorHalReady()) {
++            // managers. Without a vendor HAL there is nothing to crash, and the callback is the
++            // only way the mode manager learns that its iface was taken for another mode.
++            if (mWifiVendorHal.isVendorHalReady() || !mWifiVendorHal.isVendorHalSupported()) {
+                 iface.externalListener.onDestroyed(iface.name);
+             }
+         }
+-- 
+2.51.0
+

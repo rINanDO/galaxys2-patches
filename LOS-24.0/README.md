@@ -219,6 +219,11 @@ on.
   lease brought the same routes, so they were never added again: Wi-Fi
   stayed connected without internet. The new network now starts empty,
   as on a fresh connect, and gets its routes after DHCP.
+  0004: the phone has no vendor Wi-Fi HAL, so a hotspot takes wlan0 from
+  Wi-Fi. Wi-Fi only tells a mode manager that its interface is gone while
+  a vendor HAL runs, so the Wi-Fi client never learned it had lost wlan0
+  and was not started again when the hotspot stopped. Without a vendor HAL
+  it is now told too, and Wi-Fi reconnects after the hotspot.
 - **Mobile data with the Samsung RIL** (`system_netd` 0004): netd can add a
   rule for the kernel's directly-connected routes, without which IPv4 mobile
   data has no default route. Enable it in the device tree with

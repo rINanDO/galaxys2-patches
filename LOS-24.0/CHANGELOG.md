@@ -5,6 +5,16 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261212 (12 December 2026)
+
+- Hotspot: other devices can see and join the Wi-Fi hotspot. The Wi-Fi
+  chip stayed on its normal firmware, which can't run a hotspot, so the
+  hotspot showed as on but sent nothing.
+- Hotspot: Wi-Fi connects again by itself when the hotspot is turned
+  off; before, it stayed off until Wi-Fi was turned off and on.
+- Phone: Settings → About phone and `*#06#` show the IMEI and IMEI SV
+  again.
+
 ### 20261209 (9 December 2026)
 
 - Charging: the phone no longer shows as unplugged while it charges when
