@@ -5,6 +5,14 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261213 (13 December 2026)
+
+- Apps: NPO Start and other apps with Google's PairIP app protection
+  start again instead of closing right away. The kernel ran system calls
+  that a seccomp filter had blocked; the protection tests for that and
+  closed the app. Android's own seccomp filters for apps and media now
+  work as well.
+
 ### 20261212 (12 December 2026)
 
 - Hotspot: other devices can see and join the Wi-Fi hotspot. The Wi-Fi
