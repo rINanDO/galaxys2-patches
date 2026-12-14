@@ -5,6 +5,13 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261214 (14 December 2026)
+
+- Tethering: the Wi-Fi hotspot, USB tethering and Bluetooth tethering
+  share mobile data again. The hotspot turned itself off as soon as
+  mobile data was on, because the program that answers DNS for connected
+  devices couldn't start on this kernel.
+
 ### 20261213 (13 December 2026)
 
 - Apps: NPO Start and other apps with Google's PairIP app protection

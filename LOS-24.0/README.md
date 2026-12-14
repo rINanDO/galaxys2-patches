@@ -243,6 +243,10 @@ on.
   - pre-Android 9 mutex behavior, and the linker ignores library namespaces
     for blobs that expect a flat one;
   - no `MADV_WIPEONFORK` and no `renameat2`, which this kernel lacks;
+  - `posix_spawn()` with `POSIX_SPAWN_CLOEXEC_DEFAULT` works without
+    `close_range()` (Linux 5.11): netd starts dnsmasq this way, and
+    without it tethering stopped as soon as it had an upstream network
+    (0011);
   - an invalid `pthread_t` passed by an old blob is logged instead of
     aborting the process (LOS-20.0 `bionic` 0003).
 - **memfd backport** (`art`, `external_perfetto`, `frameworks_base`): the

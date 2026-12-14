@@ -1,0 +1,78 @@
+From 8412d85bfa978c48b8d8c6d7e62439f5ce7de25d Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 14 Dec 2026 09:13:21 +0100
+Subject: [PATCH] spawn: Fall back to /proc/self/fd without close_range()
+
+POSIX_SPAWN_CLOEXEC_DEFAULT uses close_range(CLOSE_RANGE_CLOEXEC), which
+needs Linux 5.11. On older kernels it fails and the child exits with 127
+before exec. netd starts dnsmasq this way, so tethering had no dnsmasq:
+setting the upstream DNS servers failed and Wi-Fi, USB and Bluetooth
+tethering stopped as soon as there was an upstream network.
+
+When close_range() fails with ENOSYS or EINVAL, mark the fds close-on-exec
+by walking /proc/self/fd with getdents64 and fcntl. The child runs after
+vfork(), so this uses only syscalls and the stack.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I94d472fcd060a9c4df2694b9a65e88d4b2575b30
+---
+ libc/bionic/spawn.cpp | 28 +++++++++++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/libc/bionic/spawn.cpp b/libc/bionic/spawn.cpp
+index f1b8eb06d..0fc199ba6 100644
+--- a/libc/bionic/spawn.cpp
++++ b/libc/bionic/spawn.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include <spawn.h>
+ 
++#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <linux/close_range.h>
+@@ -114,6 +115,31 @@ struct __posix_spawnattr {
+   } sigmask, sigdefault;
+ };
+ 
++// Marks every fd above 2 close-on-exec. close_range() came with Linux 5.9 and
++// CLOSE_RANGE_CLOEXEC with 5.11; on older kernels, walk /proc/self/fd instead.
++// This runs in a vfork() child, so it uses only syscalls and the stack.
++static int CloexecFrom3() {
++  if (close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) == 0) return 0;
++  if (errno != ENOSYS && errno != EINVAL) return -1;
++
++  int dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (dir == -1) return -1;
++  alignas(dirent64) char buf[1024];
++  long n;
++  while ((n = syscall(__NR_getdents64, dir, buf, sizeof(buf))) > 0) {
++    for (long off = 0; off < n;) {
++      const dirent64* d = reinterpret_cast<const dirent64*>(buf + off);
++      off += d->d_reclen;
++      if (d->d_name[0] < '0' || d->d_name[0] > '9') continue;
++      int fd = 0;
++      for (const char* p = d->d_name; *p >= '0' && *p <= '9'; ++p) fd = fd * 10 + (*p - '0');
++      if (fd > 2) fcntl(fd, F_SETFD, FD_CLOEXEC);
++    }
++  }
++  close(dir);
++  return n == 0 ? 0 : -1;
++}
++
+ static void ApplyAttrs(short flags, const posix_spawnattr_t* attr) {
+   // POSIX: "If POSIX_SPAWN_SETSIGDEF is set ... signals in sigdefault ...
+   // shall be set to their default actions in the child process."
+@@ -154,7 +180,7 @@ static void ApplyAttrs(short flags, const posix_spawnattr_t* attr) {
+ 
+   if ((flags & POSIX_SPAWN_CLOEXEC_DEFAULT) != 0) {
+     // mark all open fds except stdin/out/err as close-on-exec
+-    if (close_range(3, ~0U, CLOSE_RANGE_CLOEXEC)) _exit(127);
++    if (CloexecFrom3()) _exit(127);
+   }
+ }
+ 
+-- 
+2.51.0
+
