@@ -11,6 +11,14 @@ How the port works and how to build it is in the [README](README.md).
   share mobile data again. The hotspot turned itself off as soon as
   mobile data was on, because the program that answers DNS for connected
   devices couldn't start on this kernel.
+- Buttons: Settings → System → Buttons has a backlight slider for the
+  Menu and Back key lights, down to off, and the lights now go out after
+  the timeout set there; before, they often stayed on much longer.
+- Apps: NewPipe and Aurora Store are no longer part of the ROM, now that
+  microG and MindTheGapps work. Install them yourself from their websites
+  or F-Droid if you want them. On a phone that updates, a copy that has
+  updated itself since it came with the ROM stays as a normal app; one
+  that hasn't is removed.
 
 ### 20261213 (13 December 2026)
 

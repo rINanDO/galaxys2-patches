@@ -401,6 +401,12 @@ on.
   each time the shade closed (`PERSISTENT_UI` -> `PERSISTENT`), and ART
   ran a full compacting GC, about 0.7 s of CPU. Persistent processes
   count as jank perceptible again, as before the narrowing.
+- **Button light timeout** (`frameworks_base` 0037): LineageOS compared
+  the button light timeout with the next timeout of all power groups,
+  which isn't known yet at that point (-1), so it never scheduled its
+  own wake-up and the buttons went dark only when something else
+  updated the power state, up to the screen dim time later. It now
+  compares with the power group's own timeout.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);
@@ -1219,9 +1225,10 @@ Notes:
 
 ## Google apps
 
-The builds come without Google apps. Aurora Store, in the ROM, installs
-apps from the Play Store without a Google account. Google apps work, but
-they cost a lot on the S2's 1 GB of RAM; consider microG first (below).
+The builds come without Google apps and without an app store. Google apps
+work, but they cost a lot on the S2's 1 GB of RAM; consider microG first
+(below). Without either, Aurora Store (from auroraoss.com or F-Droid)
+installs apps from the Play Store without a Google account.
 
 ### MindTheGapps
 
@@ -1305,10 +1312,11 @@ signature, and only when they ask for it. It is compiled in on userdebug
 builds (`ANDROID_DEBUGGABLE`), which these builds are, and LineageOS also
 accepts microG as the network location provider. So microG needs nothing in
 the ROM: install microG Services and the microG Companion (from microg.org
-or microG's F-Droid repository) as normal apps, and use Aurora Store for
-apps. They share package names with Google's apps, so don't install them
+or microG's F-Droid repository) as normal apps, and install Aurora Store
+for apps. They share package names with Google's apps, so don't install them
 next to MindTheGapps. microG Services typically uses much less memory than
-Google Play services. Not yet tested on the S2.
+Google Play services. Tested on the S2: microG Services 0.3.18 runs as
+normal apps.
 
 The 24.0 port started from the 23.2 one, where the ROM was in daily use;
 several sections above still describe that bring-up. See

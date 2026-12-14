@@ -1,0 +1,44 @@
+From 6f09213177c0bcb89f1a893a411128def51dc35f Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 14 Dec 2026 11:37:08 +0100
+Subject: [PATCH] PowerManagerService: Time out the button light per power
+ group
+
+The button light timeout was compared with nextTimeout, which is only
+filled in after the loop over the power groups and is still -1 there.
+Neither comparison could be true, so the timeout never scheduled a
+wake-up of its own: the buttons went dark only when something else
+updated the power state, anywhere from the set timeout to the screen
+dim time later.
+
+Compare with groupNextTimeout, the group's own next timeout.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I4b14ecb662a6f0eb02cef2620dafd0e59b15a257
+---
+ .../java/com/android/server/power/PowerManagerService.java    | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
+index 02ad3cd66945..4f9eb99e0d99 100644
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -3453,12 +3453,12 @@ public final class PowerManagerService extends SystemService
+                                         if (buttonBrightness != BRIGHTNESS_OFF_FLOAT &&
+                                                 mButtonTimeout != 0) {
+                                             powerGroup.setButtonOnLocked(true);
+-                                            if (now + mButtonTimeout < nextTimeout) {
++                                            if (now + mButtonTimeout < groupNextTimeout) {
+                                                 groupNextTimeout = now + mButtonTimeout;
+                                             }
+                                         }
+                                     } else if (mButtonLightOnKeypressOnly &&
+-                                            lastButtonActivityTimeout < nextTimeout &&
++                                            lastButtonActivityTimeout < groupNextTimeout &&
+                                             powerGroup.getButtonOnLocked()) {
+                                         groupNextTimeout = lastButtonActivityTimeout;
+                                     }
+-- 
+2.51.0
+
