@@ -28,6 +28,7 @@ PATCHED_REPOS=(
     "hardware/ril                     hardware_ril"
     "packages/apps/FMRadio            packages_apps_FMRadio"
     "packages/apps/Messaging          packages_apps_Messaging"
+    "packages/apps/Settings           packages_apps_Settings"
     "packages/apps/SetupWizard        packages_apps_SetupWizard"
     "packages/apps/Updater            packages_apps_Updater"
     "packages/modules/adb             packages_modules_adb"

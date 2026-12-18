@@ -407,6 +407,21 @@ on.
   own wake-up and the buttons went dark only when something else
   updated the power state, up to the screen dim time later. It now
   compares with the power group's own timeout.
+- **Startup screen** (`frameworks_base` 0038, `packages_apps_Settings`
+  0001): after a restart, the apps told `BOOT_COMPLETED` keep both cores
+  busy for one to two minutes, and an app opened then starts very slowly.
+  ActivityManager covers the screen with a progress dialog from the
+  moment the broadcast is enqueued: apps done, the app starting now and
+  the time left from the previous restart. When the receivers are done
+  it waits until the CPUs were under 30 % busy on average over 5 s (at
+  most 120 s). It wakes the screen and keeps it on, because the kernel
+  takes the second core offline with the screen off. Calls, "Continue
+  anyway" and a 6 minute limit close it early.
+  `persist.sys.boot_startup_screen` (set by `galaxys2-common`) turns it
+  on; Settings → System → Startup screen switches it. Settings → System →
+  Apps at startup keeps chosen apps from getting `BOOT_COMPLETED` and
+  `LOCKED_BOOT_COMPLETED` (Settings.Global
+  `boot_startup_blocked_packages`); Clock is not listed.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);

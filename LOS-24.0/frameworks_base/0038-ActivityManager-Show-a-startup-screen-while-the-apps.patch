@@ -1,0 +1,753 @@
+From 6d35c79e8fedbe5cca145eab47031d72dd0b042e Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Fri, 18 Dec 2026 09:57:33 +0100
+Subject: [PATCH] ActivityManager: Show a startup screen while the apps start
+
+On this phone the apps that are told BOOT_COMPLETED keep both cores
+busy for one to two minutes after the lock screen shows, and an app
+opened in that time takes very long to start. Show a progress screen
+from the moment BOOT_COMPLETED of the current user is enqueued until
+its receivers are done and the phone has settled:
+
+- The bar and the counter follow the apps done (a package counts as
+  done when all its receivers are), the line below the title names the
+  app that is starting now, and the time left is estimated from the
+  previous startup, saved in /data/system/boot_startup_duration.
+- When the apps are done, it waits until the CPUs were less than 30 %
+  busy on average over 5 seconds (I/O wait counts as busy), at most
+  120 seconds, as apps keep working for a while after they were told.
+  An average, as drawing the screen gives short peaks.
+- It wakes the screen and keeps it on, as the kernel takes the second
+  core offline while the screen is off; the power button still turns
+  it off. An incoming call, a "Continue anyway" button and a 6 minute
+  limit take it away early.
+
+It is off unless persist.sys.boot_startup_screen is true.
+
+Packages in Settings.Global boot_startup_blocked_packages (comma
+separated) don't get BOOT_COMPLETED and LOCKED_BOOT_COMPLETED through
+their manifest receivers, so the user can keep apps from starting
+after a restart.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: If26d0d954a7dbf43ca09f18f92d29a461e0ef003
+---
+ core/res/res/values/strings.xml               |  18 +
+ core/res/res/values/symbols.xml               |   7 +
+ .../server/am/ActivityManagerConstants.java   |  28 +
+ .../server/am/BootStartupProgress.java        | 503 ++++++++++++++++++
+ .../android/server/am/BroadcastQueueImpl.java |  13 +
+ .../server/am/BroadcastSkipPolicy.java        |  17 +
+ 6 files changed, 586 insertions(+)
+ create mode 100644 services/core/java/com/android/server/am/BootStartupProgress.java
+
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 4d98c8b87e07..309313fdd05e 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -3793,6 +3793,24 @@
+     <!-- [CHAR LIMIT=40] Title of dialog that is shown when system is starting. -->
+     <string name="android_start_title" product="device">Device is starting\u2026</string>
+ 
++    <!-- [CHAR LIMIT=NONE] Title of the startup screen while the apps start after a restart. -->
++    <string name="boot_startup_apps_starting">Apps are starting\u2026</string>
++    <!-- [CHAR LIMIT=NONE] Startup screen: no previous startup to estimate the time from. -->
++    <string name="boot_startup_time_unknown">This can take a few minutes.</string>
++    <!-- [CHAR LIMIT=NONE] Startup screen: estimated time left. -->
++    <plurals name="boot_startup_minutes_left">
++        <item quantity="one">About <xliff:g id="count">%d</xliff:g> minute left.</item>
++        <item quantity="other">About <xliff:g id="count">%d</xliff:g> minutes left.</item>
++    </plurals>
++    <!-- [CHAR LIMIT=NONE] Startup screen: less than a minute left. -->
++    <string name="boot_startup_less_than_minute">Less than a minute left.</string>
++    <!-- [CHAR LIMIT=NONE] Startup screen: the time the previous startup took has passed. -->
++    <string name="boot_startup_longer_than_last">Taking longer than last time.</string>
++    <!-- [CHAR LIMIT=NONE] Startup screen: the apps are done, the phone is finishing the work they started. -->
++    <string name="boot_startup_finishing">Finishing up</string>
++    <!-- [CHAR LIMIT=30] Startup screen: button that closes it before the apps are done. -->
++    <string name="boot_startup_continue">Continue anyway</string>
++
+     <!-- [CHAR LIMIT=NONE] Message shown in upgrading dialog when doing an fstrim. -->
+ 
+     <!-- [CHAR LIMIT=40] Title of notification that is shown when finishing a system update. -->
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 6e8c2db1309f..bd3b4d5dad2d 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2013,6 +2013,13 @@
+   <java-symbol type="string" name="system_ui_date_pattern" />
+   <java-symbol type="string" name="android_preparing_apk" />
+   <java-symbol type="string" name="android_start_title" />
++  <java-symbol type="string" name="boot_startup_apps_starting" />
++  <java-symbol type="string" name="boot_startup_time_unknown" />
++  <java-symbol type="plurals" name="boot_startup_minutes_left" />
++  <java-symbol type="string" name="boot_startup_less_than_minute" />
++  <java-symbol type="string" name="boot_startup_longer_than_last" />
++  <java-symbol type="string" name="boot_startup_continue" />
++  <java-symbol type="string" name="boot_startup_finishing" />
+   <java-symbol type="string" name="android_upgrading_title" />
+   <java-symbol type="string" name="bugreport_message" />
+   <java-symbol type="string" name="bugreport_option_full_summary" />
+diff --git a/services/core/java/com/android/server/am/ActivityManagerConstants.java b/services/core/java/com/android/server/am/ActivityManagerConstants.java
+index d53548c053fd..e4b6e0a29861 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerConstants.java
++++ b/services/core/java/com/android/server/am/ActivityManagerConstants.java
+@@ -1026,6 +1026,17 @@ final class ActivityManagerConstants extends ContentObserver {
+     private static final Uri FORCE_ENABLE_PSS_PROFILING_URI =
+             Settings.Global.getUriFor(Settings.Global.FORCE_ENABLE_PSS_PROFILING);
+ 
++    /**
++     * Comma-separated packages that don't get BOOT_COMPLETED or
++     * LOCKED_BOOT_COMPLETED, chosen in Settings > System > Apps at startup.
++     */
++    static final String BOOT_STARTUP_BLOCKED_PACKAGES = "boot_startup_blocked_packages";
++    private static final Uri BOOT_STARTUP_BLOCKED_PACKAGES_URI =
++            Settings.Global.getUriFor(BOOT_STARTUP_BLOCKED_PACKAGES);
++
++    /** Packages kept from starting at boot; replaced as a whole, never changed in place. */
++    volatile ArraySet<String> mBootStartupBlockedPackages = new ArraySet<>();
++
+     /**
+      * The threshold to decide if a given association should be dumped into metrics.
+      */
+@@ -1515,6 +1526,8 @@ final class ActivityManagerConstants extends ContentObserver {
+                     false, this);
+         }
+         mResolver.registerContentObserver(FORCE_ENABLE_PSS_PROFILING_URI, false, this);
++        mResolver.registerContentObserver(BOOT_STARTUP_BLOCKED_PACKAGES_URI, false, this);
++        updateBootStartupBlockedPackages();
+         updateConstants();
+         if (mSystemServerAutomaticHeapDumpEnabled) {
+             updateEnableAutomaticSystemServerHeapDumps();
+@@ -1595,7 +1608,22 @@ final class ActivityManagerConstants extends ContentObserver {
+             updateEnableAutomaticSystemServerHeapDumps();
+         } else if (FORCE_ENABLE_PSS_PROFILING_URI.equals(uri)) {
+             updateForceEnablePssProfiling();
++        } else if (BOOT_STARTUP_BLOCKED_PACKAGES_URI.equals(uri)) {
++            updateBootStartupBlockedPackages();
++        }
++    }
++
++    private void updateBootStartupBlockedPackages() {
++        final String value = Settings.Global.getString(mResolver, BOOT_STARTUP_BLOCKED_PACKAGES);
++        final ArraySet<String> packages = new ArraySet<>();
++        if (!TextUtils.isEmpty(value)) {
++            for (String packageName : value.split(",")) {
++                if (!packageName.isBlank()) {
++                    packages.add(packageName.trim());
++                }
++            }
+         }
++        mBootStartupBlockedPackages = packages;
+     }
+ 
+     private void updateConstants() {
+diff --git a/services/core/java/com/android/server/am/BootStartupProgress.java b/services/core/java/com/android/server/am/BootStartupProgress.java
+new file mode 100644
+index 000000000000..12194e8e8da9
+--- /dev/null
++++ b/services/core/java/com/android/server/am/BootStartupProgress.java
+@@ -0,0 +1,503 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.am;
++
++import android.app.ProgressDialog;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.DialogInterface;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.os.Environment;
++import android.os.Handler;
++import android.os.PowerManager;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.telephony.TelephonyManager;
++import android.util.ArrayMap;
++import android.util.AtomicFile;
++import android.util.Slog;
++import android.view.WindowManager;
++
++import com.android.internal.R;
++import com.android.internal.annotations.GuardedBy;
++import com.android.internal.os.BackgroundThread;
++
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.FileReader;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * Covers the screen with "Phone is starting…" while the apps that listen for
++ * BOOT_COMPLETED of the current user start, so nobody launches apps into a
++ * phone that is still out of memory from the startup burst. Shows how many
++ * apps are done and which app is starting now, and estimates the time
++ * left from how long the previous startup took. When the apps are done it
++ * stays until the CPU has been quiet for a few seconds, as apps keep working
++ * for a while after they were told. An incoming call, a "Continue anyway"
++ * button and a time limit take the screen away early.
++ *
++ * Off unless the device sets the system property
++ * {@code persist.sys.boot_startup_screen} to true.
++ */
++final class BootStartupProgress {
++    private static final String TAG = "BootStartupProgress";
++
++    private static final String PROP_ENABLED = "persist.sys.boot_startup_screen";
++    private static final long UPDATE_INTERVAL_MS = 1_000;
++    private static final long MAX_SHOW_MS = 6 * 60_000;
++    private static final String DURATION_FILE = "boot_startup_duration";
++    // After the apps are done: settled once the CPUs were on average less than this busy
++    // (I/O wait counts as busy) over the last samples, or after the time limit. An average,
++    // as drawing the screen gives short peaks even when the apps are done.
++    private static final long SETTLE_SAMPLE_MS = 1_000;
++    private static final int SETTLE_BUSY_PERCENT = 30;
++    private static final int SETTLE_SAMPLES = 5;
++    private static final long MAX_SETTLE_MS = 120_000;
++    // Without a previous startup: the part of the bar for starting the apps, and the
++    // settling time the rest of the bar stands for
++    private static final float DEFAULT_APPS_SHARE = 0.6f;
++    private static final long DEFAULT_SETTLE_MS = 45_000;
++
++    private final ActivityManagerService mService;
++    // Own handler on the same thread, so its messages can be cleared
++    private final Handler mHandler;
++
++    // Bookkeeping, guarded by the ActivityManagerService lock
++    @GuardedBy("mService")
++    private int mUserId = -1;
++    @GuardedBy("mService")
++    private int mActiveRecords;
++    // Receivers still to finish per package: an app counts as done when all of its are
++    @GuardedBy("mService")
++    private final ArrayMap<String, Integer> mPendingReceivers = new ArrayMap<>();
++    @GuardedBy("mService")
++    private int mReceivers;
++    @GuardedBy("mService")
++    private int mTotal;
++    @GuardedBy("mService")
++    private int mDone;
++    @GuardedBy("mService")
++    private long mStartUptime;
++    @GuardedBy("mService")
++    private boolean mFinished;
++    @GuardedBy("mService")
++    private String mCurrentPackage;
++    @GuardedBy("mService")
++    private int mCurrentSeq;
++
++    // UI state, only touched on the UI thread
++    private ProgressDialog mDialog;
++    private boolean mDismissed;
++    private boolean mHidden;
++    // How long the previous startup took in all, and until its apps were done
++    private long mEstimateMs = -1;
++    private long mEstimateAppsMs = -1;
++    private long mAppsMs = -1;
++    private float mShownFraction;
++    private long mShownStartUptime;
++    private int mShownDone;
++    private int mShownTotal;
++    private int mShownSeq;
++    private CharSequence mShownApp;
++    private BroadcastReceiver mCallReceiver;
++    private boolean mSettling;
++    private long mSettleStartUptime;
++    private long[] mLastCpuTimes;
++    private final int[] mBusySamples = new int[SETTLE_SAMPLES];
++    private int mBusySampleCount;
++
++    BootStartupProgress(ActivityManagerService service, Handler uiHandler) {
++        mService = service;
++        mHandler = new Handler(uiHandler.getLooper());
++    }
++
++    private boolean isBootCompletedOfCurrentUser(BroadcastRecord r) {
++        return Intent.ACTION_BOOT_COMPLETED.equals(r.intent.getAction())
++                && r.userId == mService.mUserController.getCurrentUserId();
++    }
++
++    @GuardedBy("mService")
++    void onEnqueuedLocked(BroadcastRecord r) {
++        if (mFinished || !isBootCompletedOfCurrentUser(r)
++                || !SystemProperties.getBoolean(PROP_ENABLED, false)) {
++            return;
++        }
++        if (mUserId == -1) {
++            mUserId = r.userId;
++            mStartUptime = SystemClock.uptimeMillis();
++            final long start = mStartUptime;
++            // Show right away, so the screen is on (and both cores with it) while the apps
++            // start; the shared background thread can be far behind just after boot. The
++            // estimate follows when the file is read.
++            mHandler.post(() -> show(start));
++            BackgroundThread.getHandler().post(() -> {
++                final long[] estimate = loadDuration();
++                mHandler.post(() -> setEstimate(estimate[0], estimate[1]));
++            });
++        }
++        mActiveRecords++;
++        mReceivers += r.receivers.size();
++        for (Object receiver : r.receivers) {
++            final String packageName = BroadcastRecord.getReceiverPackageName(receiver);
++            final Integer pending = mPendingReceivers.get(packageName);
++            if (pending == null) {
++                mTotal++;
++            } else if (pending == 0) {
++                // Done with an earlier broadcast, now waiting again
++                mDone--;
++            }
++            mPendingReceivers.put(packageName, pending == null ? 1 : pending + 1);
++        }
++        postProgress();
++    }
++
++    @GuardedBy("mService")
++    void onReceiverFinishedLocked(BroadcastRecord r, Object receiver, boolean recordFinished) {
++        if (mFinished || mUserId == -1 || r.userId != mUserId
++                || !Intent.ACTION_BOOT_COMPLETED.equals(r.intent.getAction())) {
++            return;
++        }
++        final String packageName = BroadcastRecord.getReceiverPackageName(receiver);
++        final Integer pending = mPendingReceivers.get(packageName);
++        if (pending != null && pending > 0) {
++            mPendingReceivers.put(packageName, pending - 1);
++            if (pending == 1) {
++                mDone++;
++            }
++        }
++        if (recordFinished && --mActiveRecords <= 0) {
++            mFinished = true;
++            final long duration = SystemClock.uptimeMillis() - mStartUptime;
++            Slog.i(TAG, "Apps started in " + duration + " ms (" + mTotal + " apps, "
++                    + mReceivers + " receivers)");
++            mHandler.post(() -> startSettling(duration));
++            return;
++        }
++        postProgress();
++    }
++
++    /** A receiver of the broadcast is about to be started or delivered to. */
++    @GuardedBy("mService")
++    void onReceiverStartingLocked(BroadcastRecord r, Object receiver) {
++        if (mFinished || mUserId == -1 || r.userId != mUserId
++                || !Intent.ACTION_BOOT_COMPLETED.equals(r.intent.getAction())) {
++            return;
++        }
++        final String packageName = BroadcastRecord.getReceiverPackageName(receiver);
++        if (packageName.equals(mCurrentPackage)) {
++            return;
++        }
++        mCurrentPackage = packageName;
++        final int seq = ++mCurrentSeq;
++        final int userId = mUserId;
++        // Loading a label reads the app's resources: keep it off the locked and UI threads
++        BackgroundThread.getHandler().post(() -> {
++            final CharSequence label = loadLabel(packageName, userId);
++            mHandler.post(() -> {
++                // Labels can arrive out of order; keep the newest
++                if (seq > mShownSeq) {
++                    mShownSeq = seq;
++                    mShownApp = label;
++                    update();
++                }
++            });
++        });
++    }
++
++    private CharSequence loadLabel(String packageName, int userId) {
++        final PackageManager pm = mService.mContext.getPackageManager();
++        try {
++            final ApplicationInfo info = pm.getApplicationInfoAsUser(packageName, 0, userId);
++            return info.loadLabel(pm);
++        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
++            return packageName;
++        }
++    }
++
++    @GuardedBy("mService")
++    private void postProgress() {
++        final int done = mDone;
++        final int total = mTotal;
++        mHandler.post(() -> {
++            mShownDone = done;
++            mShownTotal = total;
++            update();
++        });
++    }
++
++    // UI thread from here on
++
++    private void setEstimate(long estimateMs, long estimateAppsMs) {
++        mEstimateMs = estimateMs;
++        mEstimateAppsMs = estimateAppsMs;
++        update();
++    }
++
++    private void show(long startUptime) {
++        if (mDialog != null || mDismissed || mHidden) {
++            return;
++        }
++        mShownStartUptime = startUptime;
++        final Context context = mService.mUiContext;
++        mDialog = new ProgressDialog(context, 0);
++        mDialog.setTitle(R.string.boot_startup_apps_starting);
++        mDialog.setMessage(context.getString(R.string.boot_startup_time_unknown));
++        mDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
++        mDialog.setButton(DialogInterface.BUTTON_NEGATIVE,
++                context.getString(R.string.boot_startup_continue),
++                (d, which) -> dismissByUser("button"));
++        mDialog.setCancelable(false);
++        mDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_BOOT_PROGRESS);
++        // Keep the screen on so the progress can be followed; the power button still
++        // turns it off. With the screen off the kernel also parks the second core.
++        mDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND
++                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++        mDialog.getWindow().setDimAmount(1);
++        final WindowManager.LayoutParams lp = mDialog.getWindow().getAttributes();
++        lp.setFitInsetsTypes(0);
++        mDialog.getWindow().setAttributes(lp);
++        mDialog.show();
++        // The lock screen times out after a few seconds, often before the apps start
++        // to be told; turn the screen on again so the startup screen can be seen.
++        context.getSystemService(PowerManager.class).wakeUp(SystemClock.uptimeMillis(),
++                PowerManager.WAKE_REASON_APPLICATION, "android.server.am:BOOT_STARTUP_SCREEN");
++
++        // Let an incoming or outgoing call through right away
++        mCallReceiver = new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context c, Intent intent) {
++                final String state = intent.getStringExtra(TelephonyManager.EXTRA_STATE);
++                if (!TelephonyManager.EXTRA_STATE_IDLE.equals(state)) {
++                    dismissByUser("call");
++                }
++            }
++        };
++        context.registerReceiver(mCallReceiver,
++                new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED),
++                Context.RECEIVER_EXPORTED);
++
++        update();
++        mHandler.postDelayed(mTick, UPDATE_INTERVAL_MS);
++        mHandler.postDelayed(() -> dismissByUser("time limit"), MAX_SHOW_MS);
++    }
++
++    private final Runnable mTick = new Runnable() {
++        @Override
++        public void run() {
++            if (mDialog == null) {
++                return;
++            }
++            update();
++            mHandler.postDelayed(this, UPDATE_INTERVAL_MS);
++        }
++    };
++
++    private void update() {
++        if (mDialog == null) {
++            return;
++        }
++        final long elapsed = SystemClock.uptimeMillis() - mShownStartUptime;
++        // The bar covers the whole wait: first the apps, then the settling. The number
++        // next to it stays the apps done.
++        mShownFraction = Math.max(mShownFraction, progressFraction(elapsed));
++        mDialog.setMax(1000);
++        mDialog.setProgress((int) (mShownFraction * 1000));
++        mDialog.setProgressNumberFormat(mShownDone + "/" + mShownTotal);
++        final Context context = mService.mUiContext;
++        final CharSequence now = mSettling
++                ? context.getString(R.string.boot_startup_finishing) : mShownApp;
++        final String left;
++        if (mEstimateMs <= 0) {
++            left = context.getString(R.string.boot_startup_time_unknown);
++        } else {
++            final long remaining = mEstimateMs - elapsed;
++            if (remaining <= 0) {
++                left = context.getString(R.string.boot_startup_longer_than_last);
++            } else if (remaining < 60_000) {
++                left = context.getString(R.string.boot_startup_less_than_minute);
++            } else {
++                final int minutes = (int) ((remaining + 30_000) / 60_000);
++                left = context.getResources().getQuantityString(
++                        R.plurals.boot_startup_minutes_left, minutes, minutes);
++            }
++        }
++        // The app that is starting now, then the time left
++        mDialog.setMessage(now != null ? now + "\n" + left : left);
++    }
++
++    /** How far the wait is, from 0 to 1, by the apps done and the time it took last time. */
++    private float progressFraction(long elapsed) {
++        float appsShare = DEFAULT_APPS_SHARE;
++        long settleMs = DEFAULT_SETTLE_MS;
++        if (mEstimateMs > 0 && mEstimateAppsMs > 0 && mEstimateAppsMs < mEstimateMs) {
++            appsShare = Math.max(0.1f, Math.min(0.95f, mEstimateAppsMs / (float) mEstimateMs));
++            settleMs = mEstimateMs - mEstimateAppsMs;
++        }
++        if (!mSettling) {
++            float fraction = mShownTotal > 0 ? appsShare * mShownDone / mShownTotal : 0;
++            if (mEstimateMs > 0) {
++                // Let time move the bar too, but not past the apps' part
++                fraction = Math.max(fraction,
++                        Math.min(elapsed / (float) mEstimateMs, appsShare) * 0.95f);
++            }
++            return fraction;
++        }
++        final long settling = elapsed - mAppsMs;
++        return appsShare + (1 - appsShare) * Math.min(settling / (float) settleMs, 0.95f);
++    }
++
++    /** The apps are done; wait for the work they started afterwards to calm down. */
++    private void startSettling(long appsMs) {
++        if (mDialog == null) {
++            hide();
++            return;
++        }
++        mSettling = true;
++        mAppsMs = appsMs;
++        mSettleStartUptime = SystemClock.uptimeMillis();
++        mLastCpuTimes = readCpuTimes();
++        mBusySampleCount = 0;
++        mShownDone = mShownTotal;
++        update();
++        mHandler.postDelayed(mSettleCheck, SETTLE_SAMPLE_MS);
++    }
++
++    private final Runnable mSettleCheck = new Runnable() {
++        @Override
++        public void run() {
++            if (mDialog == null) {
++                return;
++            }
++            final long now = SystemClock.uptimeMillis();
++            final long[] cpu = readCpuTimes();
++            int busy = -1;
++            if (cpu != null && mLastCpuTimes != null) {
++                final long total = cpu[0] - mLastCpuTimes[0];
++                final long idle = cpu[1] - mLastCpuTimes[1];
++                if (total > 0) {
++                    busy = (int) (100 * (total - idle) / total);
++                }
++            }
++            mLastCpuTimes = cpu;
++            int average = -1;
++            if (busy < 0) {
++                mBusySampleCount = 0;
++            } else {
++                mBusySamples[mBusySampleCount++ % SETTLE_SAMPLES] = busy;
++                if (mBusySampleCount >= SETTLE_SAMPLES) {
++                    int sum = 0;
++                    for (int sample : mBusySamples) {
++                        sum += sample;
++                    }
++                    average = sum / SETTLE_SAMPLES;
++                }
++            }
++            final long settling = now - mSettleStartUptime;
++            Slog.d(TAG, "Settling: CPU " + busy + "% busy, " + average + "% on average");
++            final boolean settled = average >= 0 && average < SETTLE_BUSY_PERCENT;
++            if (settled || cpu == null || settling >= MAX_SETTLE_MS) {
++                final long duration = now - mShownStartUptime;
++                Slog.i(TAG, (settled ? "Phone settled " : "Phone still busy ") + settling
++                        + " ms after the apps started; ready after " + duration + " ms");
++                final long appsMs = mAppsMs;
++                BackgroundThread.getHandler().post(() -> saveDuration(duration, appsMs));
++                hide();
++                return;
++            }
++            update();
++            mHandler.postDelayed(this, SETTLE_SAMPLE_MS);
++        }
++    };
++
++    /** Total and idle (without I/O wait) CPU time of all CPUs, or null if unreadable. */
++    private static long[] readCpuTimes() {
++        try (BufferedReader in = new BufferedReader(new FileReader("/proc/stat"))) {
++            final String line = in.readLine();
++            if (line == null || !line.startsWith("cpu ")) {
++                return null;
++            }
++            final String[] fields = line.trim().split("\\s+");
++            long total = 0;
++            for (int i = 1; i < fields.length && i <= 8; i++) {
++                total += Long.parseLong(fields[i]);
++            }
++            return new long[] { total, Long.parseLong(fields[4]) };
++        } catch (IOException | RuntimeException e) {
++            Slog.w(TAG, "Can't read the CPU times", e);
++            return null;
++        }
++    }
++
++    private void dismissByUser(String why) {
++        if (mDialog == null) {
++            return;
++        }
++        Slog.i(TAG, "Startup screen closed early: " + why);
++        mDismissed = true;
++        hide();
++    }
++
++    private void hide() {
++        mHidden = true;
++        mHandler.removeCallbacksAndMessages(null);
++        if (mCallReceiver != null) {
++            mService.mUiContext.unregisterReceiver(mCallReceiver);
++            mCallReceiver = null;
++        }
++        if (mDialog != null) {
++            mDialog.dismiss();
++            mDialog = null;
++        }
++    }
++
++    private static AtomicFile durationFile() {
++        return new AtomicFile(new File(Environment.getDataSystemDirectory(), DURATION_FILE));
++    }
++
++    /** The previous startup's total time and time until its apps were done, -1 if unknown. */
++    private static long[] loadDuration() {
++        try (FileInputStream in = durationFile().openRead()) {
++            final String[] parts = new String(in.readAllBytes(), StandardCharsets.UTF_8)
++                    .trim().split(" ");
++            return new long[] { Long.parseLong(parts[0]),
++                    parts.length > 1 ? Long.parseLong(parts[1]) : -1 };
++        } catch (IOException | NumberFormatException e) {
++            return new long[] { -1, -1 };
++        }
++    }
++
++    private static void saveDuration(long durationMs, long appsMs) {
++        final AtomicFile file = durationFile();
++        FileOutputStream out = null;
++        try {
++            out = file.startWrite();
++            out.write((durationMs + " " + appsMs).getBytes(StandardCharsets.UTF_8));
++            file.finishWrite(out);
++        } catch (IOException e) {
++            Slog.w(TAG, "Can't save the startup duration", e);
++            file.failWrite(out);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/am/BroadcastQueueImpl.java b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+index ed54804999a4..99cbfa0f6e1c 100644
+--- a/services/core/java/com/android/server/am/BroadcastQueueImpl.java
++++ b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+@@ -118,6 +118,7 @@ import com.android.internal.os.SomeArgs;
+ import com.android.internal.os.TimeoutRecord;
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.server.LocalServices;
++import com.android.server.UiThread;
+ import com.android.server.am.BroadcastProcessQueue.BroadcastConsumer;
+ import com.android.server.am.BroadcastProcessQueue.BroadcastPredicate;
+ import com.android.server.am.BroadcastProcessQueue.BroadcastRecordConsumer;
+@@ -198,8 +199,14 @@ class BroadcastQueueImpl extends BroadcastQueue {
+         mRunning = new BroadcastProcessQueue[mConstants.getMaxRunningQueues()];
+ 
+         mAnrTimer = new BroadcastAnrTimer(mLocalHandler);
++        mBootStartupProgress = new BootStartupProgress(service, UiThread.getHandler());
+     }
+ 
++    /**
++     * Startup screen while the apps that listen for BOOT_COMPLETED start.
++     */
++    private final BootStartupProgress mBootStartupProgress;
++
+     /**
+      * Map from UID to per-process broadcast queues. If a UID hosts more than
+      * one process, each additional process is stored as a linked list using
+@@ -906,6 +913,9 @@ class BroadcastQueueImpl extends BroadcastQueue {
+         r.enqueueRealTime = SystemClock.elapsedRealtime();
+         r.enqueueClockTime = System.currentTimeMillis();
+         mHistory.onBroadcastEnqueuedLocked(r);
++        if (!r.receivers.isEmpty()) {
++            mBootStartupProgress.onEnqueuedLocked(r);
++        }
+ 
+         ArraySet<BroadcastRecord> replacedBroadcasts = mReplacedBroadcastsCache.getAndSet(null);
+         if (replacedBroadcasts == null) {
+@@ -1141,6 +1151,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
+             return true;
+         }
+         queue.setProcessStartInitiatedTimestampMillis(SystemClock.uptimeMillis());
++        mBootStartupProgress.onReceiverStartingLocked(r, receiver);
+         mService.mProcessList.getAppStartInfoTracker().handleProcessBroadcastStart(
+                 startTimeNs, queue.app, receiverIntent, r.alarm /* isAlarm */);
+         return false;
+@@ -1179,6 +1190,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
+             final Intent receiverIntent = r.getReceiverIntent(receiver);
+             final String skipReason = shouldSkipReceiver(queue, r, index, receiverIntent);
+             if (skipReason == null) {
++                mBootStartupProgress.onReceiverStartingLocked(r, receiver);
+                 final boolean isBlockingDispatch = dispatchReceivers(queue, r, index,
+                         receiverIntent);
+                 if (isBlockingDispatch) {
+@@ -2399,6 +2411,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
+         }
+ 
+         final boolean recordFinished = (r.terminalCount == r.receivers.size());
++        mBootStartupProgress.onReceiverFinishedLocked(r, receiver, recordFinished);
+         if (recordFinished) {
+             notifyFinishBroadcast(r);
+         }
+diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+index 5bcd466bdd58..0da7c49d41b9 100644
+--- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
++++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+@@ -80,6 +80,20 @@ public class BroadcastSkipPolicy {
+         return shouldSkipMessage(r, target, true /* preflight */);
+     }
+ 
++    /**
++     * Whether the user turned off starting this app at boot, in Settings >
++     * System > Apps at startup. Only manifest receivers: an app that is
++     * already running has started anyway.
++     */
++    private boolean isBlockedAtStartup(@NonNull BroadcastRecord r, @NonNull String packageName) {
++        final String action = r.intent.getAction();
++        if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
++                && !Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)) {
++            return false;
++        }
++        return mService.mConstants.mBootStartupBlockedPackages.contains(packageName);
++    }
++
+     private @Nullable String shouldSkipMessage(@NonNull BroadcastRecord r, @NonNull Object target,
+             boolean preflight) {
+         if (target instanceof BroadcastFilter) {
+@@ -98,6 +112,9 @@ public class BroadcastSkipPolicy {
+      */
+     private @Nullable String shouldSkipMessage(@NonNull BroadcastRecord r,
+             @NonNull ResolveInfo info, boolean preflight) {
++        if (isBlockedAtStartup(r, info.activityInfo.packageName)) {
++            return "Startup of " + info.activityInfo.packageName + " turned off by the user";
++        }
+         final BroadcastOptions brOptions = r.options;
+         final ComponentName component = new ComponentName(
+                 info.activityInfo.applicationInfo.packageName,
+-- 
+2.51.0
+

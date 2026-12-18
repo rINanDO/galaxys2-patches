@@ -5,6 +5,21 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261218 (18 December 2026)
+
+- Startup: after a restart, an "Apps are starting…" screen shows how many
+  apps have started, which app is starting now and about how
+  long it will take, based on the previous restart. When they are done it
+  stays a little longer, until the phone has settled down ("Finishing up"),
+  so apps aren't opened while the phone is still busy. An
+  incoming call or "Continue anyway" closes it earlier. The screen turns
+  on and stays on while it shows; the power button still turns it off.
+  It can be turned off in Settings > System > Startup screen.
+- Startup: Settings > System > Apps at startup lists the apps that start
+  after a restart. Apps turned off there no longer start then, so the
+  phone is ready sooner; they still start when you open them. Clock is
+  not listed, so alarms always ring.
+
 ### 20261214 (14 December 2026)
 
 - Tethering: the Wi-Fi hotspot, USB tethering and Bluetooth tethering

@@ -1,0 +1,391 @@
+From 8dd54f3f217dd591ffc075301afd8d88f90aff81 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Fri, 18 Dec 2026 09:57:41 +0100
+Subject: [PATCH] Settings: Add the startup screen and apps at startup to
+ System
+
+Settings > System gets two entries for the startup screen that the
+framework shows after a restart:
+
+- Startup screen: a switch for persist.sys.boot_startup_screen. It is
+  only shown on devices that set the property.
+- Apps at startup: the apps with a BOOT_COMPLETED or
+  LOCKED_BOOT_COMPLETED receiver, downloaded and system apps apart,
+  each with a switch. Apps switched off are written to
+  Settings.Global boot_startup_blocked_packages and don't start after
+  a restart until they are opened. The system, Settings, persistent
+  apps and Clock (so alarms always ring) are not listed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: If8252dee5087fd17932a24e843a3e0582d9738d8
+---
+ res/values/cm_strings.xml                     |  11 ++
+ res/xml/boot_startup_apps.xml                 |  33 ++++
+ res/xml/system_dashboard_fragment.xml         |  14 ++
+ .../core/gateway/SettingsGateway.java         |   2 +
+ .../system/BootStartupAppsFragment.java       | 179 ++++++++++++++++++
+ ...BootStartupScreenPreferenceController.java |  60 ++++++
+ 6 files changed, 299 insertions(+)
+ create mode 100644 res/xml/boot_startup_apps.xml
+ create mode 100644 src/com/android/settings/system/BootStartupAppsFragment.java
+ create mode 100644 src/com/android/settings/system/BootStartupScreenPreferenceController.java
+
+diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
+index 8b8d9ffa110..efbdf580c82 100644
+--- a/res/values/cm_strings.xml
++++ b/res/values/cm_strings.xml
+@@ -191,4 +191,15 @@
+     <string name="face_enrolling_close_to_continue">Fold phone during setup</string>
+     <string name="face_enrolling_close_to_continue_description">The phone must be folded to set up or use Face Unlock</string>
+     <string name="face_enrolling_do_it_later">Do it later</string>
++
++    <!-- Startup screen after a restart -->
++    <string name="boot_startup_screen_title">Startup screen</string>
++    <string name="boot_startup_screen_summary">After a restart, show progress until the apps have started</string>
++
++    <!-- Apps at startup -->
++    <string name="boot_startup_apps_title">Apps at startup</string>
++    <string name="boot_startup_apps_summary">Choose which apps start after a restart</string>
++    <string name="boot_startup_apps_intro">Apps you turn off here don\'t start when the phone restarts, so the phone is ready sooner. Until you open them, they can miss alarms, reminders or messages.</string>
++    <string name="boot_startup_apps_downloaded">Downloaded apps</string>
++    <string name="boot_startup_apps_system">System apps</string>
+ </resources>
+diff --git a/res/xml/boot_startup_apps.xml b/res/xml/boot_startup_apps.xml
+new file mode 100644
+index 00000000000..b177a01b531
+--- /dev/null
++++ b/res/xml/boot_startup_apps.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The LineageOS Project
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:key="boot_startup_apps_screen"
++    android:title="@string/boot_startup_apps_title">
++
++    <com.android.settingslib.widget.TopIntroPreference
++        android:key="boot_startup_apps_intro"
++        android:title="@string/boot_startup_apps_intro"/>
++
++    <PreferenceCategory
++        android:key="boot_startup_apps_downloaded"
++        android:title="@string/boot_startup_apps_downloaded"/>
++
++    <PreferenceCategory
++        android:key="boot_startup_apps_system"
++        android:title="@string/boot_startup_apps_system"/>
++</PreferenceScreen>
+diff --git a/res/xml/system_dashboard_fragment.xml b/res/xml/system_dashboard_fragment.xml
+index 3dae93a4d86..edd341d4e97 100644
+--- a/res/xml/system_dashboard_fragment.xml
++++ b/res/xml/system_dashboard_fragment.xml
+@@ -147,6 +147,20 @@
+             android:fragment="com.android.settings.users.UserSettings"
+             settings:controller="com.android.settings.users.MultiUserPreferenceController"/>
+ 
++        <SwitchPreferenceCompat
++            android:key="boot_startup_screen"
++            android:title="@string/boot_startup_screen_title"
++            android:summary="@string/boot_startup_screen_summary"
++            android:icon="@drawable/ic_apps"
++            settings:controller="com.android.settings.system.BootStartupScreenPreferenceController"/>
++
++        <Preference
++            android:key="boot_startup_apps"
++            android:title="@string/boot_startup_apps_title"
++            android:summary="@string/boot_startup_apps_summary"
++            android:icon="@drawable/ic_apps"
++            android:fragment="com.android.settings.system.BootStartupAppsFragment"/>
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/com/android/settings/core/gateway/SettingsGateway.java b/src/com/android/settings/core/gateway/SettingsGateway.java
+index 2a05a30620c..9bc4bf24409 100644
+--- a/src/com/android/settings/core/gateway/SettingsGateway.java
++++ b/src/com/android/settings/core/gateway/SettingsGateway.java
+@@ -205,6 +205,7 @@ import com.android.settings.supervision.SupervisionDashboardFragment;
+ import com.android.settings.support.SupportDashboardActivity;
+ import com.android.settings.system.ResetDashboardFragment;
+ import com.android.settings.system.ShadePanelsFragment;
++import com.android.settings.system.BootStartupAppsFragment;
+ import com.android.settings.system.SystemDashboardFragment;
+ import com.android.settings.tts.TextToSpeechSettings;
+ import com.android.settings.users.UserSettings;
+@@ -364,6 +365,7 @@ public class SettingsGateway {
+             AutomaticStorageManagerSettings.class.getName(),
+             StorageDashboardFragment.class.getName(),
+             SystemDashboardFragment.class.getName(),
++            BootStartupAppsFragment.class.getName(),
+             NetworkDashboardFragment.class.getName(),
+             ConnectedDeviceDashboardFragment.class.getName(),
+             UsbDetailsFragment.class.getName(),
+diff --git a/src/com/android/settings/system/BootStartupAppsFragment.java b/src/com/android/settings/system/BootStartupAppsFragment.java
+new file mode 100644
+index 00000000000..6d272d672ec
+--- /dev/null
++++ b/src/com/android/settings/system/BootStartupAppsFragment.java
+@@ -0,0 +1,179 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.system;
++
++import android.app.settings.SettingsEnums;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.graphics.drawable.Drawable;
++import android.os.Bundle;
++import android.os.Process;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.ArraySet;
++
++import androidx.preference.PreferenceCategory;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.settings.R;
++import com.android.settings.SettingsPreferenceFragment;
++import com.android.settingslib.utils.ThreadUtils;
++
++import java.text.Collator;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Settings > System > Apps at startup: lets the user keep apps from being
++ * started when the phone restarts. A turned-off app doesn't get
++ * BOOT_COMPLETED or LOCKED_BOOT_COMPLETED; it still starts when it is opened
++ * or when something else needs it.
++ */
++public class BootStartupAppsFragment extends SettingsPreferenceFragment {
++
++    /** Read by ActivityManagerConstants in the system server. */
++    static final String BLOCKED_PACKAGES = "boot_startup_blocked_packages";
++
++    private static final String KEY_DOWNLOADED = "boot_startup_apps_downloaded";
++    private static final String KEY_SYSTEM = "boot_startup_apps_system";
++
++    /**
++     * Apps that set their alarms again when the phone has started: turned off here, an
++     * alarm would not ring until the app is opened.
++     */
++    private static final ArraySet<String> ALWAYS_STARTED = new ArraySet<>(
++            new String[] {"com.android.deskclock"});
++
++    private final ArraySet<String> mBlocked = new ArraySet<>();
++
++    private static final class AppEntry {
++        String packageName;
++        CharSequence label;
++        Drawable icon;
++        boolean system;
++    }
++
++    @Override
++    public int getMetricsCategory() {
++        return SettingsEnums.PAGE_UNKNOWN;
++    }
++
++    @Override
++    protected int getPreferenceScreenResId() {
++        return R.xml.boot_startup_apps;
++    }
++
++    @Override
++    public void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        final Context context = getContext().getApplicationContext();
++        mBlocked.clear();
++        final String value = Settings.Global.getString(context.getContentResolver(),
++                BLOCKED_PACKAGES);
++        if (!TextUtils.isEmpty(value)) {
++            for (String packageName : value.split(",")) {
++                if (!packageName.isBlank()) {
++                    mBlocked.add(packageName.trim());
++                }
++            }
++        }
++        ThreadUtils.postOnBackgroundThread(() -> {
++            final List<AppEntry> apps = loadApps(context);
++            ThreadUtils.postOnMainThread(() -> showApps(apps));
++        });
++    }
++
++    /** Apps that ask to be started after a restart, sorted by name. */
++    private static List<AppEntry> loadApps(Context context) {
++        final PackageManager pm = context.getPackageManager();
++        final int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE
++                | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
++        final List<ResolveInfo> receivers = new ArrayList<>();
++        receivers.addAll(pm.queryBroadcastReceivers(
++                new Intent(Intent.ACTION_BOOT_COMPLETED), flags));
++        receivers.addAll(pm.queryBroadcastReceivers(
++                new Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED), flags));
++
++        final ArrayMap<String, AppEntry> apps = new ArrayMap<>();
++        for (ResolveInfo receiver : receivers) {
++            final ApplicationInfo info = receiver.activityInfo.applicationInfo;
++            if (apps.containsKey(info.packageName) || !canBeBlocked(context, info)) {
++                continue;
++            }
++            final AppEntry entry = new AppEntry();
++            entry.packageName = info.packageName;
++            entry.label = info.loadLabel(pm);
++            entry.icon = info.loadIcon(pm);
++            // Updated system apps such as Play services still belong to the system
++            entry.system = info.isSystemApp();
++            apps.put(info.packageName, entry);
++        }
++        final List<AppEntry> list = new ArrayList<>(apps.values());
++        final Collator collator = Collator.getInstance();
++        list.sort((a, b) -> collator.compare(a.label.toString(), b.label.toString()));
++        return list;
++    }
++
++    /**
++     * The core of the system always starts (it runs as system or is kept running), and so
++     * do the apps in {@link #ALWAYS_STARTED}.
++     */
++    private static boolean canBeBlocked(Context context, ApplicationInfo info) {
++        return !"android".equals(info.packageName)
++                && !ALWAYS_STARTED.contains(info.packageName)
++                && !context.getPackageName().equals(info.packageName)
++                && (info.flags & ApplicationInfo.FLAG_PERSISTENT) == 0
++                && info.uid >= Process.FIRST_APPLICATION_UID;
++    }
++
++    private void showApps(List<AppEntry> apps) {
++        final PreferenceCategory downloaded = findPreference(KEY_DOWNLOADED);
++        final PreferenceCategory system = findPreference(KEY_SYSTEM);
++        if (downloaded == null || system == null || getContext() == null) {
++            return;
++        }
++        for (AppEntry app : apps) {
++            final SwitchPreferenceCompat pref = new SwitchPreferenceCompat(getPrefContext());
++            pref.setKey(app.packageName);
++            pref.setTitle(app.label);
++            pref.setIcon(app.icon);
++            pref.setPersistent(false);
++            pref.setChecked(!mBlocked.contains(app.packageName));
++            pref.setOnPreferenceChangeListener((p, newValue) -> {
++                setBlocked(app.packageName, !(Boolean) newValue);
++                return true;
++            });
++            (app.system ? system : downloaded).addPreference(pref);
++        }
++        downloaded.setVisible(downloaded.getPreferenceCount() > 0);
++        system.setVisible(system.getPreferenceCount() > 0);
++    }
++
++    private void setBlocked(String packageName, boolean blocked) {
++        if (blocked) {
++            mBlocked.add(packageName);
++        } else {
++            mBlocked.remove(packageName);
++        }
++        Settings.Global.putString(getContext().getContentResolver(), BLOCKED_PACKAGES,
++                TextUtils.join(",", mBlocked));
++    }
++}
+diff --git a/src/com/android/settings/system/BootStartupScreenPreferenceController.java b/src/com/android/settings/system/BootStartupScreenPreferenceController.java
+new file mode 100644
+index 00000000000..3f6a4d30397
+--- /dev/null
++++ b/src/com/android/settings/system/BootStartupScreenPreferenceController.java
+@@ -0,0 +1,60 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.system;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.text.TextUtils;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/**
++ * Turns the "Phone is starting…" screen, shown after a restart while the
++ * installed apps start, on or off. Only shown on devices that set
++ * {@code persist.sys.boot_startup_screen}, which also gives the default.
++ */
++public class BootStartupScreenPreferenceController extends TogglePreferenceController {
++
++    private static final String PROP_ENABLED = "persist.sys.boot_startup_screen";
++
++    public BootStartupScreenPreferenceController(Context context, String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return TextUtils.isEmpty(SystemProperties.get(PROP_ENABLED))
++                ? UNSUPPORTED_ON_DEVICE : AVAILABLE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return SystemProperties.getBoolean(PROP_ENABLED, false);
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        SystemProperties.set(PROP_ENABLED, Boolean.toString(isChecked));
++        return true;
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_system;
++    }
++}
+-- 
+2.51.0
+
