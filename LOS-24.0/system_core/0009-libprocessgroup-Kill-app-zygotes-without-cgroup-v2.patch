@@ -1,0 +1,67 @@
+From f18a878d93446902d236d69d3e3256ef15f5e6c1 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 07:54:49 +0100
+Subject: [PATCH] libprocessgroup: Kill app zygotes without cgroup v2
+
+Without a cgroup v2 hierarchy cgroup.procs can't be opened, and
+sendSignalToProcessGroup() falls back to kill(-initialPid). That only
+works when initialPid leads its own process group. App zygotes are forked
+by the zygote and stay in its process group, so AppZygote's
+killProcessGroup() never stopped them. They run with oom_score_adj -1000,
+so the low memory killer doesn't touch them either: each time an app with
+an app zygote closed, one was left behind until the next reboot (Netflix,
+i9100: 4 of them held about 150 MB of RAM).
+
+Also signal initialPid itself when it isn't a process group leader.
+
+Change-Id: Ie4e3f28c09d584e6dfcd9ff69589cddc2d77074a
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+---
+ libprocessgroup/processgroup.cpp | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/libprocessgroup/processgroup.cpp b/libprocessgroup/processgroup.cpp
+index 7648c2109..9c684cfa6 100644
+--- a/libprocessgroup/processgroup.cpp
++++ b/libprocessgroup/processgroup.cpp
+@@ -410,6 +410,17 @@ err:
+     return false;
+ }
+ 
++// Without a cgroup v2 hierarchy (legacy kernels) cgroup.procs can't be read,
++// and kill(-initialPid) only reaches initialPid when it leads its own process
++// group. App zygotes are forked by the zygote and stay in its process group,
++// so signal initialPid itself as well; otherwise they are never stopped.
++static void killIfNotGroupLeader(pid_t initialPid, int signal) {
++    if (getpgid(initialPid) == initialPid) return;
++    if (kill(initialPid, signal) == -1 && errno != ESRCH) {
++        PLOG(WARNING) << "kill(" << initialPid << ", " << signal << ") failed";
++    }
++}
++
+ bool sendSignalToProcessGroup(uid_t uid, pid_t initialPid, int signal) {
+     std::set<pid_t> pgids, pids;
+ 
+@@ -453,6 +464,7 @@ bool sendSignalToProcessGroup(uid_t uid, pid_t initialPid, int signal) {
+             // killProcessGroup calls if they fail without ENOENT.
+             PLOG(ERROR) << "Failed to open " << procsfilepath;
+             kill(-initialPid, signal);
++            killIfNotGroupLeader(initialPid, signal);
+             return false;
+         }
+ 
+@@ -500,6 +512,10 @@ bool sendSignalToProcessGroup(uid_t uid, pid_t initialPid, int signal) {
+         }
+     }
+ 
++    // A process forked by a zygote stays in the zygote's process group, so the
++    // group kill above misses it when initialPid was not found in cgroup.procs.
++    if (pids.count(initialPid) == 0) killIfNotGroupLeader(initialPid, signal);
++
+     // Kill remaining pids.
+     for (const auto pid : pids) {
+         LOG(VERBOSE) << "Killing pid " << pid << " in uid " << uid << " as part of process cgroup "
+-- 
+2.51.0
+

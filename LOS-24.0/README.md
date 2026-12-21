@@ -261,7 +261,9 @@ on.
   0003): the kernel has no cgroup v2. These revert the v2-only freezer and
   memcg setup, and make a failure to create a process's cgroup a logged
   error instead of a reason not to start it (LOS-20.0 `system_core` 0002 is
-  part of `system_core` 0002).
+  part of `system_core` 0002). `system_core` 0009 stops app zygotes
+  (e.g. Netflix) when their app closes; without cgroup v2 they were left
+  running.
 - **Camera HAL v1** (`frameworks_av`, `frameworks_base` 0004-0006,
   `system_core` 0005, `device_lineage_sepolicy`): the camera blob only
   speaks the HAL v1 API, which AOSP removed. These restore HALv1 in

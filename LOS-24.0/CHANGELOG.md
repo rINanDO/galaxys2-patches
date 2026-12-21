@@ -5,6 +5,13 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261221 (21 December 2026)
+
+- Memory: apps that run part of themselves in a separate helper process
+  (an "app zygote"), such as Netflix, no longer leave that process behind
+  each time they close. The leftovers piled up until the next restart and
+  made the phone slower; four of them took about 150 MB of memory.
+
 ### 20261218 (18 December 2026)
 
 - Startup: after a restart, an "Apps are starting…" screen shows how many
