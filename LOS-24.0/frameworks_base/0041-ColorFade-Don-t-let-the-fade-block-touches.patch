@@ -1,0 +1,35 @@
+From f6e9f4984949c3bed8f9e275a9f03475f6761873 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 16:48:22 +0100
+Subject: [PATCH 41/43] ColorFade: Don't let the fade block touches
+
+While the screen fades in, the color layer covers the lock screen. It
+is an untrusted layer, so the input dispatcher dropped every touch
+until it was gone ("Untrusted touch due to occlusion"), about a second
+after the screen turned on, and the first swipe to unlock was lost.
+Mark it as a trusted overlay.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I70a48783fae50ee74e1c6480b40d224c73fe5605
+---
+ services/core/java/com/android/server/display/ColorFade.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/services/core/java/com/android/server/display/ColorFade.java b/services/core/java/com/android/server/display/ColorFade.java
+index 196bdcf7d8c3..5669423289b7 100644
+--- a/services/core/java/com/android/server/display/ColorFade.java
++++ b/services/core/java/com/android/server/display/ColorFade.java
+@@ -642,6 +642,9 @@ final class ColorFade {
+ 
+         mTransaction.setLayerStack(mSurfaceControl, mDisplayLayerStack);
+         mTransaction.setWindowCrop(mSurfaceControl, mDisplayWidth, mDisplayHeight);
++        // The input dispatcher drops touches on windows below an untrusted layer, so the first
++        // swipe on the lock screen would be lost while the screen is still fading in.
++        mTransaction.setTrustedOverlay(mSurfaceControl, true);
+         mSurfaceLayout = new NaturalSurfaceLayout(mDisplayManagerInternal, mDisplayId,
+                 mSurfaceControl);
+         mSurfaceLayout.onDisplayTransaction(mTransaction);
+-- 
+2.51.0
+

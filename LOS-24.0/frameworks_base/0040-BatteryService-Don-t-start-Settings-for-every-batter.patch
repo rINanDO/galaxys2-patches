@@ -1,0 +1,47 @@
+From bab4b4097e4b8d8a0ea328d754f4c592b2e27bf0 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 16:48:21 +0100
+Subject: [PATCH 40/43] BatteryService: Don't start Settings for every battery
+ level
+
+ACTION_BATTERY_LEVEL_CHANGED is sent to background receivers at every
+percent. The only manifest receiver is Settings, which ignores it unless
+the battery is charged, so its process was started for nothing and, with
+little memory, killed again right away. Only include background
+receivers when the battery is charged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Idd5146a4a6bfbf65f4aefa85cf6e1424bc092591
+---
+ .../core/java/com/android/server/BatteryService.java     | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 269e21378ef8..7347fd1b3257 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -1193,12 +1193,19 @@ public final class BatteryService extends SystemService {
+ 
+     private void sendEnqueuedBatteryLevelChangedEvents() {
+         ArrayList<Bundle> events;
++        final boolean charged;
+         synchronized (mLock) {
+             events = new ArrayList<>(mBatteryLevelsEventQueue);
+             mBatteryLevelsEventQueue.clear();
++            charged = mHealthInfo.batteryStatus == BatteryManager.BATTERY_STATUS_FULL
++                    || mHealthInfo.batteryLevel >= BATTERY_SCALE;
+         }
+         final Intent intent = new Intent(Intent.ACTION_BATTERY_LEVEL_CHANGED);
+-        intent.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND);
++        // The only manifest receiver is Settings, which ignores the event unless the
++        // battery is charged. Don't start its process for every other battery level;
++        // on devices with little memory it is killed again right away.
++        intent.addFlags(charged ? Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
++                : Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+         intent.putParcelableArrayListExtra(BatteryManager.EXTRA_EVENTS, events);
+ 
+         mContext.sendBroadcastAsUser(intent, UserHandle.ALL,
+-- 
+2.51.0
+

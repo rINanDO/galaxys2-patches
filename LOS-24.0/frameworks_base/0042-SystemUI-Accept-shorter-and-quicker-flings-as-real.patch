@@ -1,0 +1,70 @@
+From 225e0b7539123faf8cbb37282b07376839babd98 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 16:48:22 +0100
+Subject: [PATCH 42/43] SystemUI: Accept shorter and quicker flings as real
+
+On a 4.3" screen the 1.5 inch a vertical fling needs is 41 % of the
+height, so normal swipes to unlock were rejected as accidental. Limit it
+to a quarter of the long side of the screen.
+
+A quick fling on a slow touchscreen can consist of two events only, for
+which the distance was taken as zero. Use the real distance, without a
+velocity.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: If964f0efd441c826118efe2e287eab6f0b1f9660
+---
+ .../classifier/DistanceClassifier.java         | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java b/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
+index 9d512f97de59..1a211bf5db9c 100644
+--- a/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
++++ b/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
+@@ -54,6 +54,8 @@ class DistanceClassifier extends FalsingClassifier {
+     private static final float VERTICAL_SWIPE_THRESHOLD_DISTANCE_IN = 3;
+     private static final float VELOCITY_TO_DISTANCE = 30f;
+     private static final float SCREEN_FRACTION_MAX_DISTANCE = 0.8f;
++    // The fling distance in inches is a large part of the height of a small screen.
++    private static final float VERTICAL_FLING_MAX_SCREEN_FRACTION = 0.25f;
+ 
+     private final float mVerticalFlingThresholdPx;
+     private final float mHorizontalFlingThresholdPx;
+@@ -102,8 +104,10 @@ class DistanceClassifier extends FalsingClassifier {
+                 .min(getWidthPixels() * screenFractionMaxDistance,
+                         horizontalFlingThresholdIn * getXdpi());
+         mVerticalFlingThresholdPx = Math
+-                .min(getHeightPixels() * screenFractionMaxDistance,
+-                        verticalFlingThresholdIn * getYdpi());
++                .min(Math.max(getWidthPixels(), getHeightPixels())
++                                * VERTICAL_FLING_MAX_SCREEN_FRACTION,
++                        Math.min(getHeightPixels() * screenFractionMaxDistance,
++                                verticalFlingThresholdIn * getYdpi()));
+         mHorizontalSwipeThresholdPx = Math
+                 .min(getWidthPixels() * screenFractionMaxDistance,
+                         horizontalSwipeThresholdIn * getXdpi());
+@@ -126,11 +130,19 @@ class DistanceClassifier extends FalsingClassifier {
+         // This code assumes that there will be no missed DOWN or UP events.
+         List<MotionEvent> motionEvents = getRecentMotionEvents();
+ 
+-        if (motionEvents.size() < 3) {
++        if (motionEvents.size() < 2) {
+             logDebug("Only " + motionEvents.size() + " motion events recorded.");
+             return new DistanceVectors(0, 0, 0, 0);
+         }
+ 
++        if (motionEvents.size() < 3) {
++            // A quick fling on a slow touchscreen. Too few events for a velocity, but the distance
++            // alone can still pass the threshold.
++            return new DistanceVectors(
++                    getLastMotionEvent().getX() - getFirstMotionEvent().getX(),
++                    getLastMotionEvent().getY() - getFirstMotionEvent().getY(), 0, 0);
++        }
++
+         VelocityTracker velocityTracker = VelocityTracker.obtain();
+         for (MotionEvent motionEvent : motionEvents) {
+             velocityTracker.addMovement(motionEvent);
+-- 
+2.51.0
+

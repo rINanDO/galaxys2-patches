@@ -424,6 +424,24 @@ on.
   Apps at startup keeps chosen apps from getting `BOOT_COMPLETED` and
   `LOCKED_BOOT_COMPLETED` (Settings.Global
   `boot_startup_blocked_packages`); Clock is not listed.
+- **Cached apps closed earlier** (`frameworks_base` 0039): the
+  lowmemorykiller levels could only be scaled together. An array now sets
+  those for cached apps alone; `galaxys2-common` uses 150 and 180 MB.
+- **Settings started at every battery percent** (`frameworks_base` 0040):
+  the battery level broadcast started the Settings process each time,
+  which ignores it unless the battery is charged.
+- **Missed first swipe on the lock screen** (`frameworks_base` 0041-0043,
+  kernel, `galaxys2-common`), which had several causes:
+  - the input dispatcher dropped touches while the screen was fading in,
+    as the fade layer (0027-0028) was untrusted (0041);
+  - a swipe had to cover 41 % of this screen's height, and a quick one of
+    only two events counted as no distance (0042);
+  - with the main thread busy, a swipe arrives as a single move event and
+    SystemUI skipped the last step (0043);
+  - the kernel lacked `EVIOCGMTSLOTS`, with which Android reads the touch
+    state back when the screen turns on, so a touch could start as a
+    hovering finger;
+  - "Widgets on lock screen" took diagonal swipes; it is off by default.
 - **frameworks/native** (`frameworks_native`):
   - `gpuservice` is disabled, because its GPU memory accounting needs BPF
     (replaces LOS-20.0 0001);

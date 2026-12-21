@@ -11,6 +11,20 @@ How the port works and how to build it is in the [README](README.md).
   (an "app zygote"), such as Netflix, no longer leave that process behind
   each time they close. The leftovers piled up until the next restart and
   made the phone slower; four of them took about 150 MB of memory.
+- Memory: apps in the background are closed a little earlier, which leaves
+  more memory for the app that is being opened. After opening several
+  apps, the next one usually appears a few seconds sooner. Going back to
+  an earlier app more often starts it again.
+- Memory: Settings is no longer started in the background each time the
+  battery percentage changes, only when the battery is charged.
+- Lock screen: the first swipe up after the screen turns on is no longer
+  ignored while the screen is still fading in, and shorter swipes count.
+- Lock screen: a swipe up also opens the PIN screen when the phone is busy
+  right after the screen turns on, or when the swipe is very short and quick.
+- Touchscreen: the start of the first touch after the screen turns on is no
+  longer lost.
+- Lock screen: "Widgets on lock screen" is off by default, because it took
+  slightly diagonal swipes up. It can be turned on in Settings.
 
 ### 20261218 (18 December 2026)
 

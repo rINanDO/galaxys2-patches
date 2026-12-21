@@ -1,0 +1,75 @@
+From b5acbde384631ea2ee545d4d3ddb3c9c7e96e7b8 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 16:48:21 +0100
+Subject: [PATCH 39/43] ActivityManager: Allow separate minfree levels for
+ cached processes
+
+The lowmemorykiller levels can only be scaled together, so killing
+cached processes earlier also raises the levels for foreground and
+perceptible ones. Add an array with the levels for the cached buckets,
+applied after the scaling. Empty, the default, changes nothing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I2c78682d4e77c50f2256d8807deca0fa044768ed
+---
+ core/res/res/values/config.xml                        |  7 +++++++
+ core/res/res/values/symbols.xml                       |  1 +
+ .../core/java/com/android/server/am/ProcessList.java  | 11 +++++++++++
+ 3 files changed, 19 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index d0ddc22b74d1..2464d4108f9b 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -234,6 +234,13 @@
+          bucket, and scaled proportionally to the smaller buckets. 0 keeps the default. -->
+     <integer name="config_lowMemoryKillerMinFreeKbytesAdjust">0</integer>
+ 
++    <!-- Device configuration setting the minfree levels in KB of the lowmemorykiller buckets
++         for cached processes, lowest oom_score_adj first.  Applied after the two values above,
++         which scale all buckets, so cached processes can be killed earlier without also
++         raising the levels for foreground and perceptible ones.  Empty keeps the values from
++         above. -->
++    <integer-array name="config_lowMemoryKillerCachedMinFreeKbytes" />
++
+     <!-- Device configuration setting the /proc/sys/vm/extra_free_kbytes tunable in the kernel
+          (if it exists).  A high value will increase the amount of memory that the kernel
+          tries to keep free, reducing allocation time and causing the lowmemorykiller to kill
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index bd3b4d5dad2d..07cf5d08646d 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -500,6 +500,7 @@
+   <java-symbol type="integer" name="config_wakeUpToLastStateTimeoutMillis" />
+   <java-symbol type="integer" name="config_lowMemoryKillerMinFreeKbytesAdjust" />
+   <java-symbol type="integer" name="config_lowMemoryKillerMinFreeKbytesAbsolute" />
++  <java-symbol type="array" name="config_lowMemoryKillerCachedMinFreeKbytes" />
+   <java-symbol type="integer" name="config_ntpPollingInterval" />
+   <java-symbol type="integer" name="config_ntpPollingIntervalShorter" />
+   <java-symbol type="integer" name="config_ntpRetry" />
+diff --git a/services/core/java/com/android/server/am/ProcessList.java b/services/core/java/com/android/server/am/ProcessList.java
+index f4ce00eb68dd..0be5fc4262e7 100644
+--- a/services/core/java/com/android/server/am/ProcessList.java
++++ b/services/core/java/com/android/server/am/ProcessList.java
+@@ -1072,6 +1072,17 @@ public final class ProcessList extends ProcessListInternal
+             }
+         }
+ 
++        // Levels for the cached buckets only; the others keep the values from above.
++        final int[] cachedMinFree = Resources.getSystem().getIntArray(
++                com.android.internal.R.array.config_lowMemoryKillerCachedMinFreeKbytes);
++        if (cachedMinFree.length > 0) {
++            for (int i = 0, cached = 0; i < mOomAdj.length; i++) {
++                if (mOomAdj[i] >= CACHED_APP_MIN_ADJ && cached < cachedMinFree.length) {
++                    mOomMinFree[i] = cachedMinFree[cached++];
++                }
++            }
++        }
++
+         // The maximum size we will restore a process from cached to background, when under
+         // memory duress, is 1/3 the size we have reserved for kernel caches and other overhead
+         // before killing background processes.
+-- 
+2.51.0
+

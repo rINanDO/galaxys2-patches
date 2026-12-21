@@ -1,0 +1,40 @@
+From 9e774c260290f18dc077180f0438896c5d402725 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Mon, 21 Dec 2026 16:48:23 +0100
+Subject: [PATCH 43/43] SystemUI: Unlock when a swipe arrives as a single move
+ event
+
+If the main thread is busy, which is common right after the screen turns
+on, the whole swipe is batched into one move event. Intercepting it only
+starts the expand motion, so the panel is still fully expanded when the
+finger goes up, and the fling is skipped: the swipe is recognised, but
+the bouncer doesn't show. Move the panel by the touch slop first.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Iece5ef5d25f10d9cb711da8c213b4da90ab99694
+---
+ .../systemui/shade/NotificationPanelViewController.java    | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+index 90f9eeb1868e..d2d0ac78d17e 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+@@ -2984,6 +2984,13 @@ public final class NotificationPanelViewController implements
+                             : (mKeyguardStateController.canDismissLockScreen()
+                                     ? UNLOCK : BOUNCER_UNLOCK);
+ 
++            if (!expand && mBarState == KEYGUARD && mExpandedFraction >= 1.0f && isTracking()) {
++                // If the main thread was busy, the whole swipe arrives as a single move event.
++                // Intercepting it only starts the expand motion, so the panel hasn't moved yet and
++                // the fling would be skipped below. Move it now, which also shows the bouncer.
++                setExpandedHeight(mExpandedHeight - mTouchSlop);
++            }
++
+             // don't fling while in keyguard to avoid jump in shade expand animation;
+             // touch has been intercepted already so flinging here is redundant
+             if (mBarState == KEYGUARD && mExpandedFraction >= 1.0) {
+-- 
+2.51.0
+
