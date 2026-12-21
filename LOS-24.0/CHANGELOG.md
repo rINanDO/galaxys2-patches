@@ -17,14 +17,15 @@ How the port works and how to build it is in the [README](README.md).
   an earlier app more often starts it again.
 - Memory: Settings is no longer started in the background each time the
   battery percentage changes, only when the battery is charged.
-- Lock screen: the first swipe up after the screen turns on is no longer
-  ignored while the screen is still fading in, and shorter swipes count.
-- Lock screen: a swipe up also opens the PIN screen when the phone is busy
-  right after the screen turns on, or when the swipe is very short and quick.
+- Lockscreen: the first swipe up after the screen turns on is missed much
+  less often. Touches were ignored while the screen was still fading in,
+  short and quick swipes were taken for accidental ones, and a swipe could
+  get lost while the phone was still busy waking up.
+- Lockscreen: "Widgets on lock screen" is off by default, because it took
+  slightly diagonal swipes up. It can be turned on in Settings > Display >
+  Lock screen.
 - Touchscreen: the start of the first touch after the screen turns on is no
   longer lost.
-- Lock screen: "Widgets on lock screen" is off by default, because it took
-  slightly diagonal swipes up. It can be turned on in Settings.
 
 ### 20261218 (18 December 2026)
 
