@@ -5,6 +5,15 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### 20261224 (24 December 2026)
+
+- Memory: apps get about 160 MB more memory (1008 MB instead of 849 MB).
+  The memory set aside for the video decoder and encoder, the camera,
+  photo encoding and camera recording is now lent to apps while it isn't
+  used, and taken back when the camera or a video starts. Opening the
+  camera or starting a video can take up to half a second longer the
+  first time; within 10 seconds of closing it, it's instant again.
+
 ### 20261221 (21 December 2026)
 
 - Memory: apps that run part of themselves in a separate helper process
