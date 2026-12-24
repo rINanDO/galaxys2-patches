@@ -13,6 +13,11 @@ How the port works and how to build it is in the [README](README.md).
   played at up to 854x480, which still fills the screen. Facebook Reels
   used two decoders of about 90 MB each at 720p, so the phone swapped
   heavily and the reels stalled; now they need about 13 MB.
+- Memory: switching between apps is faster. The last app you left is now
+  released after 10 seconds instead of 60, so the next app gets its
+  memory, and the phone keeps more in compressed memory (zram) instead of
+  reading app code back from storage again and again. Apps start faster
+  when several heavy apps are opened one after another.
 
 ### 20261224 (24 December 2026)
 

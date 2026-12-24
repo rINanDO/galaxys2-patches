@@ -1,0 +1,73 @@
+From c8c0d64e19c07ba705be87da0c4b2813c59ffaf1 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Thu, 24 Dec 2026 18:56:10 +0100
+Subject: [PATCH] ActivityManager: Release the previous app after 10 s on
+ low-RAM devices
+
+The previous app is kept above the cached apps for 60 s, which on a
+1 GB phone is exactly while the next app is starting. A heavy previous
+app (TikTok Lite holds about 300 MB) then stays, and the kernel drops
+the code of everything else instead, which has to be read back from
+the slow eMMC. Use 10 s on low-RAM devices; a quick switch back still
+finds the app.
+
+In a scripted app-switch test on the Galaxy S2 the average launch went
+from 23 s to 19 s, and to 12.5 s together with swappiness 150.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I95f8aa0c89814c355e97f645307228e27dab3f3c
+---
+ .../server/am/ActivityManagerConstants.java       | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerConstants.java b/services/core/java/com/android/server/am/ActivityManagerConstants.java
+index e4b6e0a29861..af6994dea773 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerConstants.java
++++ b/services/core/java/com/android/server/am/ActivityManagerConstants.java
+@@ -34,6 +34,7 @@ import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
+ import static com.android.server.am.psc.Constants.HOME_APP_ADJ;
+ 
+ import android.annotation.NonNull;
++import android.app.ActivityManager;
+ import android.app.ActivityManagerInternal;
+ import android.app.ActivityThread;
+ import android.app.ForegroundServiceTypePolicy;
+@@ -249,6 +250,16 @@ final class ActivityManagerConstants extends ContentObserver {
+     private static final long DEFAULT_PROCESS_KILL_TIMEOUT_MS = 10 * 1000;
+     private static final long DEFAULT_NETWORK_ACCESS_TIMEOUT_MS = 200; // 0.2 sec
+     private static final long DEFAULT_MAX_PREVIOUS_TIME = 60 * 1000; // 60s
++    /**
++     * Low-RAM devices release the previous app sooner: the app being started next needs its
++     * memory, and while the previous app is kept the kernel drops the code of everything else.
++     */
++    private static final long DEFAULT_MAX_PREVIOUS_TIME_LOW_RAM = 10 * 1000; // 10s
++
++    private static long getDefaultMaxPreviousTime() {
++        return ActivityManager.isLowRamDeviceStatic()
++                ? DEFAULT_MAX_PREVIOUS_TIME_LOW_RAM : DEFAULT_MAX_PREVIOUS_TIME;
++    }
+ 
+     static final long DEFAULT_BACKGROUND_SETTLE_TIME = 60 * 1000;
+     static final long DEFAULT_KILL_BG_RESTRICTED_CACHED_IDLE_SETTLE_TIME_MS = 60 * 1000;
+@@ -637,7 +648,7 @@ final class ActivityManagerConstants extends ContentObserver {
+             DEFAULT_TOP_TO_ALMOST_PERCEPTIBLE_GRACE_DURATION;
+ 
+     // How long a process can remain at previous oom_adj before dropping to cached
+-    private long mMaxPreviousTime = DEFAULT_MAX_PREVIOUS_TIME;
++    private long mMaxPreviousTime = getDefaultMaxPreviousTime();
+ 
+     /**
+      * The minimum time we allow between crashes, for us to consider this
+@@ -2171,7 +2182,7 @@ final class ActivityManagerConstants extends ContentObserver {
+         mMaxPreviousTime = DeviceConfig.getLong(
+                 DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                 KEY_MAX_PREVIOUS_TIME,
+-                DEFAULT_MAX_PREVIOUS_TIME);
++                getDefaultMaxPreviousTime());
+         mService.mProcessStateController.setMaxPreviousTime(mMaxPreviousTime);
+     }
+ 
+-- 
+2.51.0
+
