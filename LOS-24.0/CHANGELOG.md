@@ -5,6 +5,15 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### Next build (not released yet)
+
+- Video: Facebook Reels and other VP9 videos no longer show faces in blue,
+  and no longer flicker while scrolling.
+- Memory: VP9 videos, which the phone can only decode in software, are
+  played at up to 854x480, which still fills the screen. Facebook Reels
+  used two decoders of about 90 MB each at 720p, so the phone swapped
+  heavily and the reels stalled; now they need about 13 MB.
+
 ### 20261224 (24 December 2026)
 
 - Memory: apps get about 160 MB more memory (1008 MB instead of 849 MB).
