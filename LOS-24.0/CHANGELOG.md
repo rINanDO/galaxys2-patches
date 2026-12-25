@@ -5,6 +5,13 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
+### Next build (not released yet)
+
+- Boot: the phone no longer hangs in the boot animation after restoring a
+  TWRP backup. A restore could leave the main folders of the internal
+  storage without their security labels; the phone now repairs them at
+  every start.
+
 ### 20261225 (25 December 2026)
 
 - Video: Facebook Reels and other VP9 videos no longer show faces in blue,
