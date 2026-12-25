@@ -1029,6 +1029,12 @@ each); Android kills those first when memory runs short.
 
 The changes and fixes in each build are in [CHANGELOG.md](CHANGELOG.md).
 
+## Memory tests
+
+How the memory settings (swappiness, zram, eMMC read-ahead) were chosen,
+with the test results per setting and per app:
+[MEMORY-TESTS.md](MEMORY-TESTS.md).
+
 ## Status
 
 Work in progress. The ROM builds and boots to the home screen on 24.0
