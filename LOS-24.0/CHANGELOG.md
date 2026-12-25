@@ -17,7 +17,9 @@ How the port works and how to build it is in the [README](README.md).
   released after 10 seconds instead of 60, so the next app gets its
   memory, and the phone keeps more in compressed memory (zram) instead of
   reading app code back from storage again and again. Apps start faster
-  when several heavy apps are opened one after another.
+  when several heavy apps are opened one after another. The phone also
+  reads less ahead from storage (32 KB instead of 128 KB), so less is read
+  for nothing and apps start faster under memory pressure.
 
 ### 20261224 (24 December 2026)
 
