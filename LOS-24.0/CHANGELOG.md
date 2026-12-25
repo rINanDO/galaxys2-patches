@@ -5,7 +5,7 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
-### Next build (not released yet)
+### 20261225 (25 December 2026)
 
 - Video: Facebook Reels and other VP9 videos no longer show faces in blue,
   and no longer flicker while scrolling.
