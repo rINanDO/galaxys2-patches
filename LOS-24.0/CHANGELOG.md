@@ -14,7 +14,7 @@ How the port works and how to build it is in the [README](README.md).
 - Memory: the phone no longer slows down after a few days. Every software
   video decoding session, such as Facebook Reels, left about 16 MB behind
   that was only freed by a reboot; it is now freed when the video stops.
-- Memory and battery: apps in the background are frozen, so they no
+- Battery: apps in the background are frozen, so they no
   longer use the CPU until you open them again.
 - Memory: apps that are closed for lack of memory right after starting in
   the background are no longer restarted again and again; they wait up to
