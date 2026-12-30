@@ -11,6 +11,18 @@ How the port works and how to build it is in the [README](README.md).
   TWRP backup. A restore could leave the main folders of the internal
   storage without their security labels; the phone now repairs them at
   every start.
+- Memory: the phone no longer slows down after a few days. Every software
+  video decoding session, such as Facebook Reels, left about 16 MB behind
+  that was only freed by a reboot; it is now freed when the video stops.
+- Memory and battery: apps in the background are frozen, so they no
+  longer use the CPU until you open them again.
+- Memory: apps that are closed for lack of memory right after starting in
+  the background are no longer restarted again and again; they wait up to
+  15 minutes. This mostly helps microG with device registration turned
+  off, which was restarted more than 100 times in half an hour.
+- Memory: Settings no longer starts in the background on every change of
+  the mobile network status, which happened all the time on a phone with
+  a SIM card that has no service.
 
 ### 20261225 (25 December 2026)
 
