@@ -1,0 +1,33 @@
+From 43c840917d2780747669d056ae0700936a855c70 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 30 Dec 2026 11:45:37 +0100
+Subject: [PATCH] Settings: Disable the satellite tile state receiver
+
+The receiver listens for service state changes, so on a phone with a
+SIM that is out of service Settings was started again and again in the
+background, 15 times in half an hour, on a phone where every start costs
+memory and eMMC reads. The device has no satellite support.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: If888a57edf7f082f9c81cbf02ef5dcfe03f08f72
+---
+ AndroidManifest.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index e45bc1b23bf..443487b4a43 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -6235,7 +6235,7 @@
+ 
+         <receiver
+             android:name="com.android.settings.network.telephony.satellite.quicksettings.SatelliteTileStateReceiver"
+-            android:enabled="true"
++            android:enabled="false"
+             android:exported="false"
+             android:featureFlag="com.android.settings.flags.enable_satellite_tile">
+             <intent-filter>
+-- 
+2.51.0
+

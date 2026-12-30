@@ -1,0 +1,184 @@
+From 02d50bb088181e2967569d8bd82dc520897700b7 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 30 Dec 2026 11:45:10 +0100
+Subject: [PATCH 45/46] Freezer: Support the cgroup v1 freezer
+
+Kernels without cgroup v2 only have the v1 freezer, so the app freezer
+was disabled. Accept the v1 freezer.state file and freeze each process
+in its own /dev/freezer/pid_<N> cgroup: old kernels can't move a task
+into a cgroup that is already frozen, which the "Frozen" task profile
+does. The process moves back to the root cgroup when it is thawed, and
+empty groups left by processes that died while frozen are removed.
+
+If freezing fails after the binder interface was frozen, unfreeze the
+binder again, so a process that keeps running isn't cut off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I9c673b5ed44c4bf77c8434df41ba7422c2552528
+---
+ core/jni/android_util_Process.cpp             | 91 ++++++++++++++++++-
+ .../android/server/am/CachedAppOptimizer.java |  7 ++
+ .../jni/com_android_server_am_Freezer.cpp     |  4 +-
+ 3 files changed, 100 insertions(+), 2 deletions(-)
+
+diff --git a/core/jni/android_util_Process.cpp b/core/jni/android_util_Process.cpp
+index 0cfb648b2b2a..addd60848045 100644
+--- a/core/jni/android_util_Process.cpp
++++ b/core/jni/android_util_Process.cpp
+@@ -29,7 +29,9 @@
+ #include <processgroup/processgroup.h>
+ #include <processgroup/processgroup_platform.h>
+ #include <processgroup/sched_policy.h>
++#include <android-base/file.h>
+ #include <android-base/logging.h>
++#include <android-base/strings.h>
+ #include <android-base/unique_fd.h>
+ #include <cutils/misc.h>
+ 
+@@ -306,6 +308,87 @@ void android_os_Process_setProcessGroup(JNIEnv* env, jobject clazz, int pid, jin
+         signalExceptionForGroupError(env, errno ? errno : EPERM, pid);
+ }
+ 
++/*
++ * Kernels with only the cgroup v1 freezer (3.0 on the Galaxy S2) can't move a
++ * task into a cgroup that is already frozen, which is what the "Frozen" task
++ * profile does (join /dev/freezer/frozen). Give each frozen process its own
++ * freezer cgroup instead: move it there while it is thawed, then freeze it.
++ */
++static constexpr const char* kFreezerV1Root = "/dev/freezer";
++
++static bool freezerV1() {
++    static const bool v1 = access("/dev/freezer/frozen/freezer.state", F_OK) == 0 &&
++            access("/sys/fs/cgroup/cgroup.freeze", F_OK) != 0;
++    return v1;
++}
++
++static bool writeFreezerFile(const std::string& path, const std::string& value) {
++    android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(path.c_str(), O_WRONLY | O_CLOEXEC)));
++    if (fd < 0) {
++        ALOGW("Freezer: can't open %s: %s", path.c_str(), strerror(errno));
++        return false;
++    }
++    if (TEMP_FAILURE_RETRY(write(fd, value.c_str(), value.size())) < 0) {
++        ALOGW("Freezer: writing %s to %s failed: %s", value.c_str(), path.c_str(),
++              strerror(errno));
++        return false;
++    }
++    return true;
++}
++
++// The cgroups of processes that died while frozen stay behind empty. rmdir only
++// succeeds on a cgroup without tasks, so this never touches a live process.
++static void removeEmptyFreezerV1Groups() {
++    std::unique_ptr<DIR, int (*)(DIR*)> dir(opendir(kFreezerV1Root), closedir);
++    if (!dir) return;
++    while (dirent* de = readdir(dir.get())) {
++        if (de->d_type != DT_DIR || strncmp(de->d_name, "pid_", 4) != 0) continue;
++        std::string path = std::string(kFreezerV1Root) + "/" + de->d_name;
++        rmdir(path.c_str());
++    }
++}
++
++static bool setProcessFrozenV1(pid_t pid, bool freeze) {
++    const std::string group = std::string(kFreezerV1Root) + "/pid_" + std::to_string(pid);
++    const std::string pidStr = std::to_string(pid);
++
++    if (!freeze) {
++        if (access(group.c_str(), F_OK) != 0) return true;
++        if (!writeFreezerFile(group + "/freezer.state", "THAWED")) return false;
++        // Fails with ESRCH if the process died meanwhile; the group goes either way.
++        writeFreezerFile(std::string(kFreezerV1Root) + "/cgroup.procs", pidStr);
++        rmdir(group.c_str());
++        return true;
++    }
++
++    removeEmptyFreezerV1Groups();
++    if (mkdir(group.c_str(), 0750) != 0 && errno != EEXIST) {
++        ALOGW("Freezer: can't create %s: %s", group.c_str(), strerror(errno));
++        return false;
++    }
++    if (!writeFreezerFile(group + "/cgroup.procs", pidStr)) {
++        rmdir(group.c_str());
++        return false;
++    }
++    if (!writeFreezerFile(group + "/freezer.state", "FROZEN")) {
++        writeFreezerFile(group + "/freezer.state", "THAWED");
++        writeFreezerFile(std::string(kFreezerV1Root) + "/cgroup.procs", pidStr);
++        rmdir(group.c_str());
++        return false;
++    }
++    return true;
++}
++
++static bool isProcessFrozenV1(pid_t pid) {
++    std::string state;
++    const std::string path = std::string(kFreezerV1Root) + "/pid_" + std::to_string(pid) +
++            "/freezer.state";
++    if (!android::base::ReadFileToString(path, &state)) return false;
++    // FREEZING counts too: the remaining threads freeze as soon as they leave the kernel.
++    return android::base::StartsWith(state, "FROZEN") ||
++            android::base::StartsWith(state, "FREEZING");
++}
++
+ void android_os_Process_setProcessFrozen(
+         JNIEnv *env, jobject clazz, jint pid, jint uid, jboolean freeze)
+ {
+@@ -316,7 +399,9 @@ void android_os_Process_setProcessFrozen(
+ 
+     bool success = true;
+ 
+-    if (freeze) {
++    if (freezerV1()) {
++        success = setProcessFrozenV1(pid, freeze);
++    } else if (freeze) {
+         success = SetProcessProfiles(uid, pid, {"Frozen"});
+     } else {
+         success = SetProcessProfiles(uid, pid, {"Unfrozen"});
+@@ -334,6 +419,10 @@ jboolean android_os_Process_isProcessFrozen(JNIEnv *env, jobject, jint pid, jint
+         return false;
+     }
+ 
++    if (freezerV1()) {
++        return isProcessFrozenV1(pid);
++    }
++
+     char const* type = (uid < FIRST_APPLICATION_UID) ? "system" : "apps";
+     char path[PATH_MAX];
+     snprintf(path, sizeof(path), "/sys/fs/cgroup/%s/uid_%d/pid_%d/cgroup.freeze", type, uid, pid);
+diff --git a/services/core/java/com/android/server/am/CachedAppOptimizer.java b/services/core/java/com/android/server/am/CachedAppOptimizer.java
+index 8f0a95e785ee..7d78d727c822 100644
+--- a/services/core/java/com/android/server/am/CachedAppOptimizer.java
++++ b/services/core/java/com/android/server/am/CachedAppOptimizer.java
+@@ -2582,6 +2582,13 @@ public class CachedAppOptimizer {
+                     mAm.mProcessStateController.setFrozenProcessCount(mFrozenProcesses.size());
+                 } catch (Exception e) {
+                     Slog.w(TAG_AM, "Unable to freeze " + pid + " " + name);
++                    // The binder interface is frozen already; don't leave it that way
++                    // for a process that keeps running.
++                    try {
++                        mFreezer.freezeBinder(pid, false, FREEZE_BINDER_TIMEOUT_MS);
++                    } catch (RuntimeException e2) {
++                        Slog.w(TAG_AM, "Unable to unfreeze binder for " + pid + " " + name);
++                    }
+                 }
+ 
+                 unfrozenDuration = opt.getFreezeUnfreezeTime() - unfreezeTime;
+diff --git a/services/core/jni/com_android_server_am_Freezer.cpp b/services/core/jni/com_android_server_am_Freezer.cpp
+index e9a99f0fab64..33947934fa8e 100644
+--- a/services/core/jni/com_android_server_am_Freezer.cpp
++++ b/services/core/jni/com_android_server_am_Freezer.cpp
+@@ -83,7 +83,9 @@ bool isFreezerSupported(JNIEnv *env, jclass) {
+         ALOGI("Failed to read freezer state: %s", strerror(errno));
+         return false;
+     }
+-    if (state != '1' && state != '0') {
++    // cgroup v2 has 0/1 in cgroup.freeze; the cgroup v1 freezer.state file has
++    // THAWED, FREEZING or FROZEN (see setProcessFrozenV1() in android_util_Process.cpp).
++    if (state != '1' && state != '0' && state != 'T' && state != 'F') {
+         ALOGE("Unexpected value in cgroup.freeze: %d", state);
+         return false;
+     }
+-- 
+2.51.0
+

@@ -1,0 +1,39 @@
+From b6f63a7fcdb4c7a0700f0dbad454d7535b5aae23 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 30 Dec 2026 11:45:37 +0100
+Subject: [PATCH] C2AllocatorIon: Free buffers with negative legacy ion handles
+
+On legacy ion kernels the user handle is the kernel's struct ion_handle
+pointer, which is a negative int on 32-bit ARM. The destructor only
+freed handles >= 0, so every buffer of the software codecs stayed
+allocated until media.swcodec exited, which it never does. On the
+Galaxy S2 each VP9 session (Facebook Reels) leaked 16 MB, until the
+phone ran out of memory after a few days. Only -1 means no handle.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I129d84e0547811a105491cb184e2ac28092b17b7
+---
+ media/codec2/vndk/C2AllocatorIon.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/media/codec2/vndk/C2AllocatorIon.cpp b/media/codec2/vndk/C2AllocatorIon.cpp
+index 582a993871..f49b39db22 100644
+--- a/media/codec2/vndk/C2AllocatorIon.cpp
++++ b/media/codec2/vndk/C2AllocatorIon.cpp
+@@ -255,7 +255,11 @@ public:
+             mMapFd = -1;
+         }
+         if (mInit == C2_OK) {
+-            if (mBuffer >= 0) {
++            // On legacy ion kernels the user handle is the kernel's struct ion_handle
++            // pointer, which is negative as an int on 32-bit ARM. Only -1 means "none";
++            // checking >= 0 skipped ion_free() and leaked every buffer until the
++            // process exited (media.swcodec never does).
++            if (mBuffer != -1) {
+                 (void)ion_free(mIonFd, mBuffer);
+             }
+             native_handle_close(&mHandle);
+-- 
+2.51.0
+

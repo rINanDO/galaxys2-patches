@@ -1,0 +1,37 @@
+From 5dbf6a7eb4f7e7c242caf6982ab2786df82f6370 Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Wed, 30 Dec 2026 11:45:37 +0100
+Subject: [PATCH] libprocessgroup: Don't map the freezer to cgroup v2 on legacy
+ kernels
+
+Kernels without the cgroup v2 freezer then use the cgroup v1 freezer
+mounted at /dev/freezer.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: Iab207bd2693b0193a65144177da224341eca6c54
+---
+ libprocessgroup/profiles/cgroups.json | 8 +-------
+ 1 file changed, 1 insertion(+), 7 deletions(-)
+
+diff --git a/libprocessgroup/profiles/cgroups.json b/libprocessgroup/profiles/cgroups.json
+index 542130e79..1e208c38a 100644
+--- a/libprocessgroup/profiles/cgroups.json
++++ b/libprocessgroup/profiles/cgroups.json
+@@ -48,12 +48,6 @@
+     "Path": "/sys/fs/cgroup",
+     "Mode": "0775",
+     "UID": "system",
+-    "GID": "system",
+-    "Controllers": [
+-      {
+-        "Controller": "freezer",
+-        "Path": "."
+-      }
+-    ]
++    "GID": "system"
+   }
+ }
+-- 
+2.51.0
+
