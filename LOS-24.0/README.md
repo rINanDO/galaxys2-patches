@@ -1035,6 +1035,12 @@ How the memory settings (swappiness, zram, eMMC read-ahead) were chosen,
 with the test results per setting and per app:
 [MEMORY-TESTS.md](MEMORY-TESTS.md).
 
+## Clock speed tests
+
+Whether a faster CPU (1400 MHz) or GPU (350 and 400 MHz) makes the phone
+quicker, and why the ROM keeps the stock speeds:
+[CLOCK-TESTS.md](CLOCK-TESTS.md).
+
 ## Status
 
 Work in progress. The ROM builds and boots to the home screen on 24.0
