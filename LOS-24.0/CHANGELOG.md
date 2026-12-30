@@ -5,7 +5,7 @@ after its zip, `lineage-24.0-<date>-UNOFFICIAL-i9100.zip`; the builds are
 on the [releases page](https://github.com/rINanDO/galaxys2-patches/releases).
 How the port works and how to build it is in the [README](README.md).
 
-### Next build (not released yet)
+### 20261230 (30 December 2026)
 
 - Boot: the phone no longer hangs in the boot animation after restoring a
   TWRP backup. A restore could leave the main folders of the internal
@@ -23,6 +23,9 @@ How the port works and how to build it is in the [README](README.md).
 - Memory: Settings no longer starts in the background on every change of
   the mobile network status, which happened all the time on a phone with
   a SIM card that has no service.
+- Kernel: release builds no longer send kernel messages to the serial
+  port of the micro-USB connector; only test builds keep it for debugging
+  with a JIG cable.
 
 ### 20261225 (25 December 2026)
 
