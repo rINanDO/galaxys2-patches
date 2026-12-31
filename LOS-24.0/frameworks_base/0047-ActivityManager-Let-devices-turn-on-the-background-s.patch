@@ -1,0 +1,83 @@
+From 1cd2bc60a80f2419aa47ad354054587898b43c3a Mon Sep 17 00:00:00 2001
+From: Dominggoes Isakh <drjisakh@gmail.com>
+Date: Thu, 31 Dec 2026 10:02:50 +0100
+Subject: [PATCH 47/47] ActivityManager: Let devices turn on the background
+ start backoff
+
+The backoff was only on for low-RAM devices. Devices with more memory
+but a legacy kernel see the same restart loops of push services, so
+also turn it on when ro.config.bg_start_backoff is true. The JobScheduler
+restriction is always registered; it holds nothing back while
+ActivityManager has the backoff off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01G5iyKS6HLKv7fpZZf1pvxH
+Change-Id: I847356885a1e5d72f83d0666c6b205f2d8e2846f
+---
+ .../java/com/android/server/job/JobSchedulerService.java | 5 ++---
+ .../restrictions/BackgroundStartBackoffRestriction.java  | 4 ++--
+ .../com/android/server/am/ActivityManagerService.java    | 9 ++++++---
+ 3 files changed, 10 insertions(+), 8 deletions(-)
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/JobSchedulerService.java b/apex/jobscheduler/service/java/com/android/server/job/JobSchedulerService.java
+index 0b08b2fed593..95cd16f2f0d0 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/JobSchedulerService.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/JobSchedulerService.java
+@@ -3014,9 +3014,8 @@ public class JobSchedulerService extends com.android.server.SystemService
+         // Create restrictions
+         mJobRestrictions = new ArrayList<>();
+         mJobRestrictions.add(new ThermalStatusRestriction(this));
+-        if (ActivityManager.isLowRamDeviceStatic()) {
+-            mJobRestrictions.add(new BackgroundStartBackoffRestriction(this));
+-        }
++        // Holds nothing back unless ActivityManager has the backoff turned on.
++        mJobRestrictions.add(new BackgroundStartBackoffRestriction(this));
+ 
+         // If the job store determined that it can't yet reschedule persisted jobs,
+         // we need to start watching the clock.
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/restrictions/BackgroundStartBackoffRestriction.java b/apex/jobscheduler/service/java/com/android/server/job/restrictions/BackgroundStartBackoffRestriction.java
+index 1843a9bb6b26..5081f357b05b 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/restrictions/BackgroundStartBackoffRestriction.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/restrictions/BackgroundStartBackoffRestriction.java
+@@ -30,7 +30,7 @@ import com.android.server.job.JobSchedulerService;
+ import com.android.server.job.controllers.JobStatus;
+ 
+ /**
+- * Low-RAM devices: holds back the jobs of an app that the low-memory killer killed
++ * Holds back the jobs of an app that the low-memory killer killed
+  * right after its last background start, for as long as ActivityManager says
+  * (see com.android.server.am.BackgroundStartBackoff). Starting such a job would
+  * read the app from storage again only to have it killed again before it finishes.
+@@ -92,6 +92,6 @@ public class BackgroundStartBackoffRestriction extends JobRestriction {
+ 
+     @Override
+     public void dumpConstants(IndentingPrintWriter pw) {
+-        pw.println("BackgroundStartBackoffRestriction: active on low-RAM devices");
++        pw.println("BackgroundStartBackoffRestriction: active when ActivityManager has the backoff on");
+     }
+ }
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 5f6f18950599..15f0384da749 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -996,11 +996,14 @@ public class ActivityManagerService extends IActivityManager.Stub
+     final ProcessList mProcessList;
+ 
+     /**
+-     * Low-RAM devices: apps the low-memory killer killed right after a background start
+-     * get no background jobs for a while (see {@link BackgroundStartBackoff}).
++     * Low-RAM devices, or devices that set ro.config.bg_start_backoff: apps the low-memory
++     * killer killed right after a background start get no background jobs for a while
++     * (see {@link BackgroundStartBackoff}).
+      */
+     final BackgroundStartBackoff mBackgroundStartBackoff =
+-            ActivityManager.isLowRamDeviceStatic() ? new BackgroundStartBackoff() : null;
++            ActivityManager.isLowRamDeviceStatic()
++                    || SystemProperties.getBoolean("ro.config.bg_start_backoff", false)
++                    ? new BackgroundStartBackoff() : null;
+ 
+     /**
+      * The list of phantom processes.
+-- 
+2.51.0
+
